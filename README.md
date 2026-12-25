@@ -1,34 +1,36 @@
 # hullo
 
-基于 [GPUI](https://gpui.rs) 的插件化桌面 UI 框架。引入即得一套标准三栏界面，功能以插件装配的方式填进去。
+English | [简体中文](README.zh-CN.md)
+
+A plugin-based desktop UI framework built on [GPUI](https://gpui.rs). Include it and you get a standard three-pane layout out of the box; everything else is assembled from plugins.
 
 ```rust
-app.sidebar().row(Row::nav("inbox", "收件箱").icon(IconName::Inbox));
+app.sidebar().row(Row::nav("inbox", "Inbox").icon(IconName::Inbox));
 app.content().entry(ContentEntry::new("inbox", View::new(|_, cx| cx.new(|_| InboxView).into())));
 ```
 
-没有布局代码，没有自己画的侧栏，也没有"先抄一个模板再改"的中间态。侧栏、内容、详情、工具栏、抽屉、设置页都由框架提供，插件只声明"哪一节、哪一行、哪一条内容、挂在什么位置"。
+No layout code. No hand-drawn sidebar. No "start from a template and patch it" phase. The sidebar, content pane, detail pane, toolbar, sheet and settings page are all provided by the framework — a plugin only declares which section, which row, which entry exists, and where it hangs.
 
-## 它解决什么
+## The problem it solves
 
-桌面客户端的骨架几乎都一样：左边一列导航，中间一块主工作面，右边一块详情。每一代新应用都要重写一遍，每次都重写得比上次差一点——折叠、拖宽、占满、关掉再开、亮暗主题，这些细节没有尽头。
+Desktop apps end up with the same skeleton: a navigation column on the left, a main work area in the middle, a detail pane on the right. Every new app rewrites it, and each rewrite is slightly worse than the last — collapse, resize, expand, close-and-reopen, light and dark themes. The details never end.
 
-hullo 把这些做成母版：**三栏是一份固定结构，不是可选项**。侧栏与内容栏永不关闭，详情是唯一可关的栏。你要写的只有业务视图与它们的声明。
+hullo makes that skeleton a master layout: **the three panes are a fixed structure, not an option**. The sidebar and content pane never close; the detail pane is the only one that can. What you write is your business views and the declarations that place them.
 
-## 特性
+## Features
 
-- **三栏母版开箱即用**：侧栏可折叠成图标轨、可拖宽；内容栏是主工作面；详情可拖宽、可占满整个内容区、可关闭回池。
-- **零预制插件**：壳内不含任何业务条目。一个空项目启动后就是一份干净的三栏骨架。
-- **声明式装配**：插件在 `declare` 里往注册表写条目，不接触布局，也不接触编排状态。
-- **中介者模式**：界面状态的改变由 `ShellHost` 这唯一一条通道发出，视图不持有编排权，耦合只有一处。
-- **详情即显示位加池**：关闭不是销毁，条目进池；再次打开从池里取出，视图上下文仍在。
-- **五个覆盖面**：工具栏（可按内容区/详情区分栏挂载）、抽屉（可叠多层）、浮层、浮窗、设置页。
-- **一套主题两档明暗**：亮色与暗色共用同一套颜色令牌，界面各处只读令牌、不写色值。
-- **原生窗口质感**：macOS 毛玻璃背景、交通灯位置、隐藏系统标题栏，视觉与系统一致。
+- **Three-pane shell, ready to use** — the sidebar collapses into an icon rail and resizes; the content pane is the main work area; the detail pane resizes, can take over the whole content area, and closes back into a pool.
+- **Zero prebuilt plugins** — the framework ships no business entries. A fresh project starts as a clean skeleton.
+- **Declarative assembly** — plugins write entries into registries from `declare`; they never touch layout or shell state.
+- **One mediator** — every change to shell state goes through `ShellHost`. Views hold no orchestration power, so coupling lives in exactly one place.
+- **Detail as a slot plus a pool** — closing does not destroy. The entry returns to a pool and comes back with its view context intact.
+- **Five surfaces** — toolbar (mountable per content or detail pane), sheet (stackable), overlay, floater, settings page.
+- **Two themes, one token set** — light and dark share the same color tokens; widgets read tokens and never hard-code colors.
+- **Native window feel** — macOS blurred background, traffic-light position, hidden system title bar.
 
-## 快速开始
+## Quick start
 
-需要 Rust nightly：
+Requires Rust nightly:
 
 ```bash
 rustup toolchain install nightly
@@ -40,9 +42,9 @@ rustup toolchain install nightly
 hullo = { git = "https://github.com/DotNetAge/hullo" }
 ```
 
-> 尚未发布到 crates.io，现在请用 git 依赖。
+> Not published to crates.io yet — use the git dependency for now.
 
-一个最小可运行的应用，60 行以内：
+A complete, runnable app in under 60 lines:
 
 ```rust
 use hullo::gpui_kit::assets::{AllAssets, IconName};
@@ -55,7 +57,7 @@ struct InboxView;
 
 impl Render for InboxView {
     fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-        v_flex().size_full().p_4().gap_2().child("收件箱内容区")
+        v_flex().size_full().p_4().gap_2().child("Inbox content")
     }
 }
 
@@ -63,7 +65,7 @@ struct MailDetail;
 
 impl Render for MailDetail {
     fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-        h_flex().size_full().p_6().child("详情栏")
+        h_flex().size_full().p_6().child("Detail pane")
     }
 }
 
@@ -72,19 +74,19 @@ struct Mail;
 impl Plugin for Mail {
     fn declare(&self, app: &mut App) -> Result<(), StartupError> {
         app.sidebar()
-            .title("邮件")
+            .title("Mail")
             .subtitle("0.1")
-            .section(Section::new("work").title("工作区"))
-            .row(Row::nav("inbox", "收件箱").icon(IconName::Inbox));
+            .section(Section::new("work").title("Workspace"))
+            .row(Row::nav("inbox", "Inbox").icon(IconName::Inbox));
 
         app.content().entry(
             ContentEntry::new("inbox", View::new(|_, cx| cx.new(|_| InboxView).into()))
-                .title("收件箱"),
+                .title("Inbox"),
         );
 
         app.detail().entry(DetailEntry::new(
             "inbox",
-            "邮件详情",
+            "Message",
             View::new(|_, cx| cx.new(|_| MailDetail).into()),
         ));
 
@@ -103,18 +105,18 @@ impl AppEntry for Workspace {
 
 fn main() {
     if let Err(err) = run_with_assets(Workspace, AllAssets) {
-        eprintln!("启动失败: {err}");
+        eprintln!("failed to start: {err}");
     }
 }
 ```
 
-`run_with_assets` 的第二个参数是图标集：用 `IconName` 提供的图标时传 `AllAssets`（整套 lucide），只要少量图标可以改用默认集。
+The second argument to `run_with_assets` is the icon set: pass `AllAssets` (the full lucide set) when using `IconName` icons, or the default set if you only need a handful.
 
-完整示例在 [`examples/hello`](examples/hello)：一个邮件客户端，含侧栏分组与角标、详情工具栏、抽屉表单。
+A fuller example lives in [`examples/hello`](https://github.com/DotNetAge/hullo/tree/main/examples/hello): a mail client with sidebar groups and badges, detail toolbar actions, and a sheet-based compose form.
 
-## 三栏与插件模型
+## Three panes and the plugin model
 
-宿主只实现 `AppEntry::initialize`，界面骨架完全由框架给出；业务以 `Plugin` 的形式装进去。
+The host implements a single method, `AppEntry::initialize`; the shell provides the entire skeleton, and features plug in as `Plugin`s.
 
 ```rust
 pub trait AppEntry {
@@ -122,64 +124,64 @@ pub trait AppEntry {
 }
 
 pub trait Plugin {
-    fn declare(&self, app: &mut App) -> Result<(), StartupError> { Ok(()) }        // 写声明
-    fn mount(&self, app: &mut App, cx: &mut App) -> Result<(), PluginError> { Ok(()) } // 需要运行时能力时
+    fn declare(&self, app: &mut App) -> Result<(), StartupError> { Ok(()) }        // declarations
+    fn mount(&self, app: &mut App, cx: &mut App) -> Result<(), PluginError> { Ok(()) } // runtime setup
 }
 ```
 
-三栏的职责是固定的：
+Each pane has a fixed responsibility:
 
-| 栏 | 职责 | 可关闭 |
+| Pane | Role | Closable |
 |---|---|---|
-| Sidebar | 导航。可折叠成图标轨，可拖宽 | 否 |
-| Content | 主工作面。同一时刻一个活动条目 | 否 |
-| Detail | 旁侧详情。可拖宽、可占满内容区、可关闭回池 | 是 |
+| Sidebar | Navigation. Collapses to an icon rail; resizes | No |
+| Content | Main work area. One active entry at a time | No |
+| Detail | Side detail. Resizes, can take over the content area, closes into a pool | Yes |
 
-详情支持四档宽度声明，显示哪个条目就用哪个条目的声明宽，切换时不会乱跳：
+The detail pane accepts four width declarations. The visible entry's declaration wins, so switching entries never makes the pane jump around:
 
-| 声明 | 用途 |
+| Declaration | Use |
 |---|---|
-| `WidthMode::Default` | 用框架缺省宽度 |
-| `WidthMode::Preferred(px)` | 文档预览、图片等中等宽度 |
-| `WidthMode::MatchContent` | 占满整个内容区，适合长文、对照阅读 |
-| `WidthMode::OpenMax` | 取宽度上限，用户仍可拖窄 |
+| `WidthMode::Default` | Framework default width |
+| `WidthMode::Preferred(px)` | Document previews, images, medium layouts |
+| `WidthMode::MatchContent` | Take over the entire content area — long text, side-by-side reading |
+| `WidthMode::OpenMax` | Widest allowed; the user can still drag it narrower |
 
-需要改变界面状态时，插件调用 `ShellHost`：
+To change shell state, a plugin calls `ShellHost`:
 
 ```rust
-host.open_detail(id, cx)?;     // 打开某条详情
-host.expand_detail(cx)?;       // 占满内容区
-host.collapse_detail(cx)?;     // 回到常规宽度
-host.close_detail(cx)?;        // 关闭，条目回池
-host.activate_content(id, cx)?; // 切换内容栏条目
-host.toggle_sidebar_compact(cx)?; // 折叠或展开侧栏
+host.open_detail(id, cx)?;        // show a detail entry
+host.expand_detail(cx)?;          // take over the content area
+host.collapse_detail(cx)?;        // back to normal width
+host.close_detail(cx)?;           // close; the entry returns to the pool
+host.activate_content(id, cx)?;   // switch the content pane entry
+host.toggle_sidebar_compact(cx)?; // collapse or expand the sidebar
 ```
 
-这一层是框架里唯一的中介：视图不直接改布局，跨模块协作也不互相持有引用。插件之间共享对象走服务注册表（按类型取用，`provide` / `require`）。
+This is the framework's only mediator: views never mutate layout directly, and modules never hold references to each other. Shared objects between plugins go through the service registry (looked up by type, `provide` / `require`).
 
-## 覆盖面
+## Surfaces
 
-除三栏外，框架还提供四个可按需使用的界面层次：
+Beyond the three panes, the framework provides four optional layers plus a settings page:
 
-- **Toolbar**：挂在栏头右侧，可按内容区或详情分别挂载，由壳与插件按钮共同组成。
-- **Sheet**：从内容区滑出的抽屉，可叠多层，带标题条与可选底栏动作条。
-- **Overlay**：整窗浮层，用于登录、向导这类需要独占交互的流程。
-- **Floater**：跟随锚点的浮出面板，用于上下文菜单、快捷键提示。
-- **Settings**：设置页，独立于三栏，由插件登记分区。
+- **Toolbar** — mounted at the right end of a pane header, per content or detail pane, combining shell buttons with plugin buttons.
+- **Sheet** — a drawer sliding over the content area, stackable, with a title bar and an optional footer action bar.
+- **Overlay** — a window-level layer for flows that need exclusive interaction, such as sign-in or wizards.
+- **Floater** — an anchored floating panel for context menus and shortcut hints.
+- **Settings** — a page independent of the three panes; plugins register sections into it.
 
-## 工具链与平台
+## Toolchain and platforms
 
-- **必须 nightly**：`gpui-macros` 使用了 nightly 特性，stable 工具链编译不过。仓库里的 `rust-toolchain.toml` 已固定版本，`rustup` 会自动切换。
-- **平台**：目前面向 macOS 开发与验证（窗口毛玻璃、交通灯位置按 macOS 调校）。GPUI 本身支持 Linux 与 Windows，但本框架尚未在那些平台上验证。
-- **状态**：0.1，API 仍可能调整。设计文档与实现同步维护，接口变更会在文档里写清。
+- **Nightly required.** `gpui-macros` uses a nightly feature and does not compile on stable. The repository's `rust-toolchain.toml` pins the version and `rustup` switches automatically.
+- **Platforms.** Developed and verified on macOS (blurred window background and traffic-light placement are tuned for it). GPUI itself supports Linux and Windows, but this framework has not been verified there.
+- **Status.** 0.1 — APIs may still change. The design documents are maintained alongside the implementation, and interface changes are documented.
 
-## 文档
+## Documentation
 
-- [`DESIGN.md`](DESIGN.md)：总体设计。母版结构、装配入口、编排状态、插件生命周期。
-- [`DESIGN-SURFACES.md`](DESIGN-SURFACES.md)：八个界面面的契约。每一面能声明什么、行为边界、实现写法。
-- [`DESIGN-UI.md`](DESIGN-UI.md)：视觉规范。几何、字号、间距、色彩、明暗两档的取值。
-- [`TODO.md`](TODO.md)：尚未完成与尚未验证的部分。
+- [`DESIGN.md`](https://github.com/DotNetAge/hullo/blob/main/DESIGN.md) — overall design: master layout, assembly entry points, shell state, plugin lifecycle.
+- [`DESIGN-SURFACES.md`](https://github.com/DotNetAge/hullo/blob/main/DESIGN-SURFACES.md) — contracts for all eight surfaces: what each can declare, behavioral boundaries, implementation notes.
+- [`DESIGN-UI.md`](https://github.com/DotNetAge/hullo/blob/main/DESIGN-UI.md) — visual specification: geometry, type scale, spacing, color, light and dark values.
+- [`TODO.md`](https://github.com/DotNetAge/hullo/blob/main/TODO.md) — what is unfinished and what is unverified.
 
-## 许可
+## License
 
-MIT，全文见 [LICENSE](LICENSE)。
+MIT — see [LICENSE](https://github.com/DotNetAge/hullo/blob/main/LICENSE).
