@@ -39,10 +39,10 @@ rustup toolchain install nightly
 ```toml
 # Cargo.toml
 [dependencies]
-hullo = { git = "https://github.com/DotNetAge/hullo" }
+hullo = "0.1"
 ```
 
-> 尚未发布到 crates.io，现在请用 git 依赖。
+> 必须使用 nightly 工具链，见下文「工具链与平台」。
 
 一个最小可运行的应用，60 行以内：
 

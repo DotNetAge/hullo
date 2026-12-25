@@ -39,10 +39,10 @@ rustup toolchain install nightly
 ```toml
 # Cargo.toml
 [dependencies]
-hullo = { git = "https://github.com/DotNetAge/hullo" }
+hullo = "0.1"
 ```
 
-> Not published to crates.io yet — use the git dependency for now.
+> A nightly toolchain is required — see [Toolchain and platforms](#toolchain-and-platforms).
 
 A complete, runnable app in under 60 lines:
 
