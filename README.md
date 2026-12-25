@@ -182,4 +182,4 @@ host.toggle_sidebar_compact(cx)?; // 折叠或展开侧栏
 
 ## 许可
 
-MIT OR Apache-2.0
+MIT，全文见 [LICENSE](LICENSE)。
