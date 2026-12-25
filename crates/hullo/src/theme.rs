@@ -2,7 +2,7 @@ use gpui_kit::App;
 use gpui_kit::component::theme::{Theme, ThemeMode, ThemeRegistry};
 
 /// hullo 的主题定义：亮暗两套，颜色语义与组件层的点分键一一对应。
-const HULLO_THEME: &str = include_str!("../../../themes/hullo.json");
+const HULLO_THEME: &str = include_str!("../themes/hullo.json");
 
 const LIGHT_NAME: &str = "Hullo Light";
 const DARK_NAME: &str = "Hullo Dark";

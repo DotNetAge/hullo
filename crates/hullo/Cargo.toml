@@ -3,7 +3,12 @@ name = "hullo"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
-description = "三栏式桌面应用外壳：固定母版 + 插件装配"
+description = "基于 GPUI 的插件化桌面 UI 框架：固定三栏母版，功能以插件装配"
+repository = "https://github.com/DotNetAge/hullo"
+documentation = "https://docs.rs/hullo"
+readme = "../../README.md"
+keywords = ["gui", "desktop", "gpui", "ui-framework", "plugins"]
+categories = ["gui", "development-tools"]
 
 [dependencies]
 gpui-kit.workspace = true

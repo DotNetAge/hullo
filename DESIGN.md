@@ -659,6 +659,8 @@ hullo/
     └── hullo.json         亮暗两套主题（键映射见 DESIGN-UI.md）
 ```
 
+`themes/` 放在包目录内而不是仓库根：主题以 `include_str!` 编进二进制，cargo 打包只收包目录内的文件，放在仓库根会导致发布出来的 crate 编译失败。
+
 依赖方向：`lib` → `entry` → `shell` → `surfaces` → `primitives`。`mediator` 与 `plugin` 被 `shell`、`entry` 使用，不反向依赖任何面。`primitives` 之下不再有 hullo 自己的模块——它直接使用 GPUI 与 GPUI Kit。
 
 ## 十四、扩展点表
