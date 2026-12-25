@@ -1,0 +1,13 @@
+# 构建产物
+/target
+**/target
+
+# 编辑器与系统
+.DS_Store
+.idea/
+.vscode/
+*.swp
+
+# 备份与临时
+*.rs.bk
+*.orig

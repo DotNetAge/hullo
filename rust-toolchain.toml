@@ -1,0 +1,5 @@
+# GPUI 0.3 使用了 nightly 才稳定的库特性（trim_prefix_suffix），
+# 因此 hullo 及其示例必须用 nightly 构建。
+[toolchain]
+channel = "nightly"
+profile = "minimal"

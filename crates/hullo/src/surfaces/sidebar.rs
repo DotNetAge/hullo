@@ -1,0 +1,244 @@
+use crate::id::Id;
+use crate::view::View;
+use gpui_kit::assets::IconName;
+
+/// 行尾的小标记。
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Badge {
+    /// 数字，如未读数。
+    Count(u32),
+    /// 纯圆点，表示“有更新但不必计数”。
+    Dot,
+}
+
+/// 行被点击后由谁处理，决定样式与选中语义。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RowKind {
+    /// 导航行。点中后成为该区的选中项。
+    Nav,
+    /// 动作行。点中即回调，不改选中项。
+    Action,
+}
+
+/// 侧栏中的一行。只有数据，没有视图——行由壳渲染，插件不碰几何。
+#[derive(Clone)]
+pub struct Row {
+    pub id: Id,
+    pub label: String,
+    pub icon: Option<IconName>,
+    pub badge: Option<Badge>,
+    /// 行尾的次要文字，如时间或状态；与徽标二选一，徽标优先。
+    pub trailing: Option<String>,
+    pub kind: RowKind,
+    /// 动作行的回调；导航行由壳统一切换选中项，不需要回调。
+    pub on_click: Option<std::rc::Rc<dyn Fn()>>,
+}
+
+impl std::fmt::Debug for Row {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Row")
+            .field("id", &self.id)
+            .field("label", &self.label)
+            .field("kind", &self.kind)
+            .field("badge", &self.badge)
+            .field("trailing", &self.trailing)
+            .field("has_click", &self.on_click.is_some())
+            .finish()
+    }
+}
+
+impl Row {
+    pub fn nav(id: impl Into<Id>, label: impl Into<String>) -> Self {        Row {
+            id: id.into(),
+            label: label.into(),
+            icon: None,
+            badge: None,
+            trailing: None,
+            kind: RowKind::Nav,
+            on_click: None,
+        }
+    }
+
+    pub fn action(id: impl Into<Id>, label: impl Into<String>) -> Self {
+        Row {
+            kind: RowKind::Action,
+            ..Row::nav(id, label)
+        }
+    }
+
+    pub fn icon(mut self, icon: IconName) -> Self {
+        self.icon = Some(icon);
+        self
+    }
+
+    pub fn badge(mut self, badge: Badge) -> Self {
+        self.badge = Some(badge);
+        self
+    }
+
+    /// 行尾次要文字。徽标存在时徽标优先。
+    pub fn trailing(mut self, trailing: impl Into<String>) -> Self {
+        self.trailing = Some(trailing.into());
+        self
+    }
+
+    pub fn on_click(mut self, f: impl Fn() + 'static) -> Self {
+        self.on_click = Some(std::rc::Rc::new(f));
+        self
+    }
+}
+
+/// 一节的内容：要么是壳渲染的行表，要么整节自定义。
+pub enum SectionBody {
+    Rows(Vec<Row>),
+    Custom(View),
+}
+
+impl std::fmt::Debug for SectionBody {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            SectionBody::Rows(rows) => f.debug_tuple("Rows").field(&rows.len()).finish(),
+            SectionBody::Custom(_) => f.write_str("Custom(..)"),
+        }
+    }
+}
+
+/// 侧栏的一节。徽标、分组标题、行与行的间距都由壳决定。
+#[derive(Debug)]
+pub struct Section {
+    pub id: Id,
+    pub title: Option<String>,
+    pub icon: Option<IconName>,
+    pub order: i32,
+    pub body: SectionBody,
+}
+
+impl Section {
+    pub fn new(id: impl Into<Id>) -> Self {
+        Section {
+            id: id.into(),
+            title: None,
+            icon: None,
+            order: 0,
+            body: SectionBody::Rows(Vec::new()),
+        }
+    }
+
+    pub fn title(mut self, title: impl Into<String>) -> Self {
+        self.title = Some(title.into());
+        self
+    }
+
+    pub fn icon(mut self, icon: IconName) -> Self {
+        self.icon = Some(icon);
+        self
+    }
+
+    pub fn order(mut self, order: i32) -> Self {
+        self.order = order;
+        self
+    }
+
+    /// 追加一行。若本节此前被设为自定义视图，行表会覆盖它（行表优先）。
+    pub fn row(&mut self, row: Row) -> &mut Self {
+        match &mut self.body {
+            SectionBody::Rows(rows) => rows.push(row),
+            SectionBody::Custom(_) => self.body = SectionBody::Rows(vec![row]),
+        }
+        self
+    }
+
+    /// 整节自定义。已有行时该调用不生效——行表优先是契约。
+    pub fn custom(&mut self, view: impl Into<View>) -> &mut Self {
+        if matches!(self.body, SectionBody::Rows(ref rows) if !rows.is_empty()) {
+            return self;
+        }
+        self.body = SectionBody::Custom(view.into());
+        self
+    }
+
+    pub fn rows(&self) -> &[Row] {
+        match &self.body {
+            SectionBody::Rows(rows) => rows,
+            SectionBody::Custom(_) => &[],
+        }
+    }
+}
+
+/// 侧栏注册表。顶行之下是产品标题块，再往下是若干节，脚底另有一个席位。
+#[derive(Default, Debug)]
+pub struct SidebarRegistry {
+    pub header: Option<View>,
+    pub footer: Option<View>,
+    /// 侧栏标题块的主标题；留空则整块不渲染。
+    pub title: Option<String>,
+    /// 标题块的副标题，如版本号或工作区名。
+    pub subtitle: Option<String>,
+    pub sections: Vec<Section>,
+    selected: Option<Id>,
+}
+
+impl SidebarRegistry {
+    /// 追加一节并返回它，便于直接链式写行。
+    pub fn section(&mut self, section: Section) -> &mut Section {
+        self.sections.push(section);
+        self.sections.last_mut().expect("刚推入的节")
+    }
+
+    /// 设置侧栏标题块的主标题。
+    pub fn title(&mut self, title: impl Into<String>) -> &mut Self {
+        self.title = Some(title.into());
+        self
+    }
+
+    /// 设置侧栏标题块的副标题。
+    pub fn subtitle(&mut self, subtitle: impl Into<String>) -> &mut Self {
+        self.subtitle = Some(subtitle.into());
+        self
+    }
+
+    pub fn header(&mut self, view: impl Into<View>) -> &mut Self {
+        self.header = Some(view.into());
+        self
+    }
+
+    pub fn footer(&mut self, view: impl Into<View>) -> &mut Self {
+        self.footer = Some(view.into());
+        self
+    }
+
+    pub fn select(&mut self, id: impl Into<Id>) {
+        self.selected = Some(id.into());
+    }
+
+    pub fn selected(&self) -> Option<&Id> {
+        self.selected.as_ref()
+    }
+
+    pub fn row(&self, id: &str) -> Option<(&Section, &Row)> {
+        self.sections
+            .iter()
+            .find_map(|s| s.rows().iter().find(|r| r.id == id).map(|r| (s, r)))
+    }
+
+    pub fn remove_row(&mut self, section: &str, row: &str) -> bool {
+        let Some(s) = self.sections.iter_mut().find(|s| s.id == section) else {
+            return false;
+        };
+        match &mut s.body {
+            SectionBody::Rows(rows) => {
+                let before = rows.len();
+                rows.retain(|r| r.id != row);
+                rows.len() != before
+            }
+            SectionBody::Custom(_) => false,
+        }
+    }
+
+    /// 按 order 稳定排序，同 order 保持声明顺序。
+    pub(crate) fn sorted(&self) -> Vec<&Section> {
+        let mut out: Vec<&Section> = self.sections.iter().collect();
+        out.sort_by_key(|s| s.order);
+        out
+    }
+}

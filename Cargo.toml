@@ -1,0 +1,16 @@
+[workspace]
+members = ["crates/hullo", "examples/hello"]
+resolver = "2"
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+license = "MIT OR Apache-2.0"
+
+[workspace.dependencies]
+gpui-kit = "1.1"
+hullo = { path = "crates/hullo" }
+
+# 首次编译 GPUI 与组件层很慢，产物统一放 workspace 内部，便于清理与复用
+[profile.dev]
+incremental = true

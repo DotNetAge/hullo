@@ -1,0 +1,207 @@
+use crate::error::StartupError;
+use crate::host::ShellHost;
+use crate::id::Id;
+use crate::mediator::ServiceContext;
+use crate::plugin::{AppEntry, Plugin};
+use crate::state::ShellCore;
+use crate::surfaces::{
+    ContentRegistry, DetailRegistry, FloaterRegistry, OverlayRegistry, SettingsRegistry,
+    SheetRegistry, SidebarRegistry, ToolbarRegistry,
+};
+use gpui_kit::{AppContext as _, AssetSource, Bounds, Point, TaskExt as _, WindowBounds, WindowOptions, point, px, size};
+use std::cell::RefCell;
+use std::rc::Rc;
+
+/// 装配期的工作台。插件与宿主入口都通过它写声明。
+pub struct App {
+    pub core: ShellCore,
+    pub services: ServiceContext,
+    plugins: Vec<Box<dyn Plugin>>,
+    /// 壳创建后才有的意图服务。视图拿这个槽，不必知道壳的实体类型。
+    host_slot: HostSlot,
+}
+
+/// 意图服务的延迟槽。
+///
+/// 装配期壳还不存在，但视图需要“以后能调壳”。槽在壳创建时填入，
+/// 壳销毁时清空，因此视图不会拿到悬空句柄。
+pub type HostSlot = Rc<RefCell<Option<Rc<dyn ShellHost>>>>;
+
+impl App {
+    pub fn new() -> Self {
+        App {
+            core: ShellCore::new(),
+            services: ServiceContext::new(),
+            plugins: Vec::new(),
+            host_slot: Rc::new(RefCell::new(None)),
+        }
+    }
+
+    /// 取意图服务的槽。装配期登记视图时把它交给视图。
+    pub fn host_slot(&self) -> HostSlot {
+        self.host_slot.clone()
+    }
+
+    pub fn sidebar(&mut self) -> &mut SidebarRegistry {
+        &mut self.core.surfaces.sidebar
+    }
+
+    pub fn content(&mut self) -> &mut ContentRegistry {
+        &mut self.core.surfaces.content
+    }
+
+    pub fn detail(&mut self) -> &mut DetailRegistry {
+        &mut self.core.surfaces.detail
+    }
+
+    pub fn toolbar(&mut self) -> &mut ToolbarRegistry {
+        &mut self.core.surfaces.toolbar
+    }
+
+    pub fn overlay(&mut self) -> &mut OverlayRegistry {
+        &mut self.core.surfaces.overlay
+    }
+
+    pub fn sheet(&mut self) -> &mut SheetRegistry {
+        &mut self.core.surfaces.sheet
+    }
+
+    pub fn floater(&mut self) -> &mut FloaterRegistry {
+        &mut self.core.surfaces.floater
+    }
+
+    pub fn settings(&mut self) -> &mut SettingsRegistry {
+        &mut self.core.surfaces.settings
+    }
+
+    pub fn services(&mut self) -> &mut ServiceContext {
+        &mut self.services
+    }
+
+    /// 安装一个插件。装配顺序即声明顺序。
+    pub fn install(&mut self, plugin: impl Plugin + 'static) -> &mut Self {
+        self.plugins.push(Box::new(plugin));
+        self
+    }
+
+    /// 交给壳：编排状态、服务表与意图服务槽；装配期的插件列表到此为止。
+    pub fn into_parts(self) -> (ShellCore, ServiceContext, HostSlot) {
+        (self.core, self.services, self.host_slot)
+    }
+}
+
+impl Default for App {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+/// 启动应用，使用框架默认资产源（gpui-kit 的常用图标集）。
+pub fn run<E: AppEntry>(entry: E) -> Result<(), StartupError> {
+    run_with_assets(entry, gpui_kit::assets::Assets)
+}
+
+/// 启动应用，并指定应用资产源。
+///
+/// 壳自带控件只使用默认图标集内的图标；宿主注册的图标能画出多少，取决于这里传入的
+/// 资产源。`gpui-kit` 的 `Assets` 只打包常用图标，需要整套 lucide 时改用
+/// `gpui_kit::assets::AllAssets`，或用 `icon_assets!` 拼出自有资产源。
+pub fn run_with_assets<E: AppEntry, A: AssetSource>(
+    mut entry: E,
+    assets: A,
+) -> Result<(), StartupError> {
+    let mut app = App::new();
+    entry.initialize(&mut app)?;
+
+    let plugins = std::mem::take(&mut app.plugins);
+    for plugin in &plugins {
+        plugin.declare(&mut app)?;
+    }
+
+    crate::validate::validate(&app.core.surfaces)?;
+
+    // 第一个内容条目自动成为活动项，界面不会以空白开场。
+    app.core.surfaces.content.fallback_active();
+
+    gpui_kit::application()
+        .with_assets(assets)
+        .run(move |cx| {
+            gpui_kit::init(cx);
+            crate::theme::install(cx);
+
+            for plugin in &plugins {
+                if let Err(err) = plugin.mount(&mut app, cx) {
+                    // 单插件装配失败降级：它的声明可能已生效，但不阻断整窗启动。
+                    eprintln!("hullo: {err}");
+                }
+            }
+
+            let options = window_options();
+            gpui_kit::open_window(options, cx, move |window, cx| {
+                cx.new(|cx| crate::shell::Shell::new(app, window, cx))
+            })
+            .detach_and_log_err(cx);
+        });
+
+    Ok(())
+}
+
+fn window_options() -> WindowOptions {
+    WindowOptions {
+        window_bounds: Some(WindowBounds::Windowed(Bounds {
+            origin: point(px(160.), px(120.)),
+            size: size(px(1280.), px(840.)),
+        })),
+        // 整窗开模糊：侧栏画半透明色、内容与详情画实色，于是只有侧栏透出毛玻璃。
+        window_background: gpui_kit::WindowBackgroundAppearance::Blurred,
+        titlebar: Some(gpui_kit::TitlebarOptions {
+            title: Some("hullo".into()),
+            // 隐藏系统标题栏，只保留交通灯；位置按壳的 48 拖动带对齐。
+            appears_transparent: true,
+            traffic_light_position: Some(Point::new(px(16.), px(18.))),
+        }),
+        ..Default::default()
+    }
+}
+
+/// 便利：把上一个活动条目换成新的。
+pub fn activate(app: &mut App, id: impl Into<Id>) {
+    app.core.surfaces.content.activate(id);
+}
+
+/// 便利：装配期就把某个详情预置为显示状态。
+pub fn show_detail(app: &mut App, id: impl Into<Id>) {
+    let id = id.into();
+    if app.core.surfaces.detail.get(id.as_str()).is_some() {
+        app.core.surfaces.detail.deck.open(id);
+        // 打开不等于占满：占满是另一件事，由 expand_detail 单独决定。
+    }
+}
+
+/// 装配期声明：详情一开场就停在占满档。
+///
+/// 与 [`show_detail`] 分工相同——装配期只写初始形态，运行期开合由
+/// [`crate::ShellHost`] 那条路走。没有显示中的详情时该声明无效果。
+pub fn expand_detail(app: &mut App) {
+    if app.core.surfaces.detail.deck.displayed().is_some() {
+        app.core.layout.detail_expanded = true;
+    }
+}
+
+/// 供壳在装配完成后取用的一份服务表快照说明（诊断用）。
+pub fn describe_services(app: &App) -> Vec<&'static str> {
+    app.services.provided()
+}
+
+impl std::fmt::Debug for App {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("App")
+            .field("surfaces", &self.core.surfaces)
+            .field("services", &self.services)
+            .field("plugins", &self.plugins.len())
+            .finish()
+    }
+}
+
+// 让 `ShellHost` 出现在本模块的类型约束里，避免未使用告警干扰读者。
+const _: fn(&dyn ShellHost) = |_| {};

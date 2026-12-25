@@ -1,0 +1,9 @@
+[package]
+name = "hullo"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "三栏式桌面应用外壳：固定母版 + 插件装配"
+
+[dependencies]
+gpui-kit.workspace = true

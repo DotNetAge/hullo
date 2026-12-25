@@ -1,0 +1,39 @@
+//! hullo：三栏式桌面应用外壳。
+//!
+//! 引入即得固定三栏母版（Sidebar / Content / Detail）与四个覆盖面（Toolbar / Overlay /
+//! Sheet / Floater），外加设置页。功能以插件装配的方式填入，壳内不含任何预制条目。
+//!
+//! 设计文档见仓库根目录 `DESIGN.md`、`DESIGN-SURFACES.md`、`DESIGN-UI.md`。
+
+pub mod app;
+pub mod error;
+pub mod host;
+pub mod id;
+pub mod mediator;
+pub mod plugin;
+pub mod shell;
+pub mod state;
+pub mod surfaces;
+pub mod theme;
+pub mod ui;
+pub mod validate;
+pub mod view;
+
+pub use app::{App, activate, describe_services, expand_detail, run, run_with_assets, show_detail};
+pub use error::{PluginError, ServiceError, ShellError, StartupError};
+pub use host::ShellHost;
+pub use id::Id;
+pub use mediator::{Service, ServiceContext};
+pub use plugin::{AppEntry, Plugin};
+pub use shell::Shell;
+pub use state::{IntentOutcome, Layout, ShellCore};
+pub use surfaces::*;
+pub use validate::validate;
+pub use view::View;
+
+pub use gpui_kit;
+pub use gpui_kit::*;
+
+pub fn version() -> &'static str {
+    env!("CARGO_PKG_VERSION")
+}
