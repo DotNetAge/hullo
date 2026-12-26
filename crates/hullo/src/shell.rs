@@ -22,6 +22,8 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 use std::rc::Rc;
 
+gpui_kit::actions!(hullo, [CloseTopSheet]);
+
 /// 壳共享的运行期状态。
 ///
 /// 三栏各自是独立实体（Dock 要求面板为实体），状态不能挂在某一栏上；
@@ -55,6 +57,8 @@ pub struct Shell {
 
 impl Shell {
     pub fn new(app: HulloApp, window: &mut Window, cx: &mut Context<Self>) -> Self {
+        // Esc 关最上层 Sheet（栈式抽屉的退出键，快达真值：详情/编辑表单 Esc 逐层退出）。
+        cx.bind_keys([gpui_kit::gpui::KeyBinding::new("escape", CloseTopSheet, None)]);
         let (core, services, host_slot) = app.into_parts();
         let state: Shared = Rc::new(RefCell::new(UiState {
             core,
@@ -188,6 +192,14 @@ impl Shell {
     /// 关掉某一层 Sheet 及其上面的层，并清掉对应的视图缓存。
     ///
     /// 意图是"已受理"：栈截断完、缓存清完、再通知重绘，才是"已生效"。
+    /// 关掉最上层 Sheet（Esc 语义）：栈顶出栈 + 视图缓存清理。
+    fn intent_close_sheet_top(&mut self, cx: &mut Context<Self>) {
+        let top = self.state.borrow().core.surfaces.sheet.stack().last().map(|e| e.id.clone());
+        if let Some(id) = top {
+            self.intent_close_sheet(id, cx);
+        }
+    }
+
     fn intent_close_sheet(&mut self, id: Id, cx: &mut Context<Self>) {
         let closed = self.state.borrow_mut().core.surfaces.sheet.pop_id(id.as_str());
         if !closed {
@@ -354,7 +366,10 @@ impl Render for Shell {
             self.applied_detail_span = detail_span;
             cx.defer_in(window, |this, window, cx| this.rebuild_center(window, cx));
         }
-        let mut root = div().size_full().child(self.dock.clone());
+        let mut root = div().size_full().child(self.dock.clone())
+            .on_action(cx.listener(|this, _: &CloseTopSheet, _, cx| {
+                this.intent_close_sheet_top(cx);
+            }));
 
         // Sheet 栈：自底向上铺满整窗，只有最上一层收命中。
         let layers: Vec<SheetEntry> = self
