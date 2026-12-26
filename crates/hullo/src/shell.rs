@@ -371,7 +371,7 @@ impl Render for Shell {
                 this.intent_close_sheet_top(cx);
             }));
 
-        // Sheet 栈：自底向上铺满整窗，只有最上一层收命中。
+        // Sheet 栈：自底向上铺满整窗，每层各自 occlude（模态）。
         let layers: Vec<SheetEntry> = self
             .state
             .borrow()
@@ -380,8 +380,7 @@ impl Render for Shell {
             .sheet
             .stack()
             .to_vec();
-        let top_ix = layers.len().saturating_sub(1);
-        for (ix, entry) in layers.iter().enumerate() {
+        for entry in layers.iter() {
             let (view, trail) = match self.sheet_views.get(&entry.id) {
                 Some(cached) => cached.clone(),
                 None => {
@@ -395,19 +394,18 @@ impl Render for Shell {
                     (view, trail)
                 }
             };
-            root = root.child(sheet_layer(entry, view, trail, ix == top_ix, cx));
+            root = root.child(sheet_layer(entry, view, trail, cx));
         }
 
         root
     }
 }
 
-/// 一层 Sheet：标题条 + 内容区 + 可选底栏。非顶层整块不接命中，避免穿透点到下层。
+/// 一层 Sheet：标题条 + 内容区 + 可选底栏。整层 occlude：模态层，穿透一律阻断。
 fn sheet_layer(
     entry: &SheetEntry,
     view: AnyView,
     trail: Option<AnyView>,
-    active: bool,
     cx: &mut Context<Shell>,
 ) -> AnyElement {
     let bg = cx.theme().background;
@@ -461,9 +459,9 @@ fn sheet_layer(
                 .child(trail),
         );
     }
-    if !active {
-        layer = layer.occlude();
-    }
+    // 整层 occlude（含顶层）：Sheet 是模态层，覆盖区的点击一律不得穿透触发
+    // 下层 Dock 内容（实证：顶层不 occlude 时点 Sheet 内按钮会同时点中底层同位卡片）。
+    layer = layer.occlude();
     // 铺满整窗：绝对定位 + 四边贴边，压在 Dock 之上。
     {
         let style = layer.style();
