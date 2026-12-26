@@ -20,7 +20,8 @@ pub trait ShellHost {
     fn close_detail(&self, cx: &mut App) -> Result<(), ShellError>;
     fn collapse_detail(&self, cx: &mut App) -> Result<(), ShellError>;
     fn expand_detail(&self, cx: &mut App) -> Result<(), ShellError>;
-    /// 压入一层 Sheet（栈式抽屉）。同 id 已在栈中时原位置顶复活，视图缓存保留。
+    /// 压入一层 Sheet（fresh 语义）。同 id 已在栈中时旧层出栈、重建新实例——
+    /// 每次打开都是全新视图，打开方负责回填真值。
     fn open_sheet(&self, entry: SheetEntry, cx: &mut App) -> Result<(), ShellError>;
     /// 关掉某层 Sheet 及其上面的层。
     fn close_sheet(&self, id: Id, cx: &mut App) -> Result<(), ShellError>;

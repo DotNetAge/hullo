@@ -207,18 +207,12 @@ impl Shell {
         cx.notify();
     }
 
-    /// 压入一层 Sheet：同 id 已在栈中时原位置顶复活（视图缓存保留），否则新压一层。
-    ///
-    /// Sheet 是栈式抽屉：单据详情、编辑表单这类“盖在当前页上的一层”走这里，
-    /// 逐层退出由壳标题栏的关闭钮或 Esc 完成。
+    /// 压入一层 Sheet（fresh 语义）：同 id 已在栈中时旧层出栈、视图缓存清掉、新层重压——
+    /// 单据详情/编辑表单每次打开都是全新实例，打开方负责回填真值。
     fn intent_open_sheet(&mut self, entry: SheetEntry, cx: &mut Context<Self>) {
-        // 同 id 复活：从栈中摘下旧层，重压到栈顶；视图缓存保留（滚动位置、输入内容还在）。
-        let existed = self.state.borrow_mut().core.surfaces.sheet.pop_id(entry.id.as_str());
+        self.state.borrow_mut().core.surfaces.sheet.pop_id(entry.id.as_str());
         let id = self.state.borrow_mut().core.surfaces.sheet.push(entry);
-        if !existed {
-            // 新压的层才需要清缓存兜底；复活的层缓存原样保留。
-            self.sheet_views.remove(&id);
-        }
+        self.sheet_views.remove(&id);
         cx.notify();
     }
 
