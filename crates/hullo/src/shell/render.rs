@@ -1,0 +1,170 @@
+use super::{CloseTopSheet, Shell};
+use super::panels::{ContentPanel, DetailPanel, SidebarPanel};
+use crate::id::Id;
+use crate::sheet::{SheetAnim, sheet_layer};
+use crate::state::ShellCore;
+use crate::surfaces::chrome::SheetEntry;
+use crate::surfaces::detail::WidthMode;
+use crate::ui;
+use gpui_kit::component::dock::{DockLayout, panel_handle};
+use gpui_kit::*;
+use std::time::Instant;
+
+impl Shell {
+    /// 按当前宽度档重建中心布局：侧栏收窄时它让出的宽度由内容栏接住；
+    /// 详情占满主体时它吃掉内容栏那一整片，恢复时交还。
+    fn rebuild_center(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let (span, content_span, detail_span) = slots(&self.state.borrow().core);
+        let layout = center_layout(
+            &self.sidebar,
+            &self.content,
+            &self.detail,
+            span,
+            content_span,
+            detail_span,
+            cx,
+        );
+        self.applied_sidebar_span = span;
+        self.applied_content_span = content_span;
+        self.applied_detail_span = detail_span;
+        self.dock.update(cx, |area, cx| {
+            area.set_center(layout, window, cx);
+        });
+    }
+}
+
+impl Render for Shell {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        // 窗口宽是宽度仲裁的输入：占满档按“窗口宽减侧栏”算，不跟踪它就会用旧值算。
+        let width = window.bounds().size.width.as_f32();
+        let height = window.bounds().size.height.as_f32();
+        let (span, content_span, detail_span) = {
+            let mut st = self.state.borrow_mut();
+            if (st.core.layout.window_width - width).abs() > 0.5 {
+                st.core.layout.window_width = width;
+            }
+            slots(&st.core)
+        };
+        if (span - self.applied_sidebar_span).abs() > 0.5
+            || (content_span - self.applied_content_span).abs() > 0.5
+            || (detail_span - self.applied_detail_span).abs() > 0.5
+        {
+            // 布局要在窗口里改，而 render 只读窗口：推到本轮 effect 末尾再改。
+            self.applied_sidebar_span = span;
+            self.applied_content_span = content_span;
+            self.applied_detail_span = detail_span;
+            cx.defer_in(window, |this, window, cx| this.rebuild_center(window, cx));
+        }
+        let mut root = div().size_full().child(self.dock.clone())
+            .on_action(cx.listener(|this, _: &CloseTopSheet, _, cx| {
+                this.intent_close_sheet_top(cx);
+            }));
+
+        // Sheet 栈：自底向上铺满整窗，每层各自 occlude（模态）。
+        let layers: Vec<SheetEntry> = self
+            .state
+            .borrow()
+            .core
+            .surfaces
+            .sheet
+            .stack()
+            .to_vec();
+        let mut due_closing: Vec<(Id, u64)> = Vec::new();
+        for entry in layers.iter() {
+            let (view, trail) = match self.sheet_views.get(&entry.id) {
+                Some(cached) => cached.clone(),
+                None => {
+                    let view = entry.view.build(window, &mut *cx);
+                    let trail = entry
+                        .trail
+                        .as_ref()
+                        .map(|trail| trail.build(window, &mut *cx));
+                    self.sheet_views
+                        .insert(entry.id.clone(), (view.clone(), trail.clone()));
+                    (view, trail)
+                }
+            };
+            let open_epoch = self.sheet_epochs.get(&entry.id).copied().unwrap_or_default();
+            let closing = self
+                .sheet_closing
+                .get(&entry.id)
+                .map(|(epoch, deadline)| (*epoch, *deadline));
+            root = root.child(sheet_layer(
+                entry,
+                view,
+                trail,
+                height,
+                SheetAnim {
+                    open_epoch,
+                    closing: closing.map(|(epoch, _)| epoch),
+                },
+                cx,
+            ));
+            // 滑出到点：渲染期只读，出栈推到本轮 effect 末尾（重复渲染重复调度无害，
+            // finish_closing_sheets 按代次与栈成员校验，幂等）。
+            if let Some((epoch, deadline)) = closing {
+                if Instant::now() >= deadline {
+                    due_closing.push((entry.id.clone(), epoch));
+                }
+            }
+        }
+        if !due_closing.is_empty() {
+            cx.defer_in(window, move |this, _window, cx| {
+                this.finish_closing_sheets(due_closing, cx)
+            });
+        }
+
+        root
+    }
+}
+
+/// 两个固定槽的当前目标宽。详情不显示时它的槽宽无所谓，给缺省档。
+pub(super) fn slots(core: &ShellCore) -> (f32, f32, f32) {
+    let layout = &core.layout;
+    let sidebar = layout.sidebar_span();
+    let shown = core.displayed_detail().is_some();
+    let detail = if shown {
+        let mode = if layout.detail_expanded {
+            WidthMode::MatchContent
+        } else {
+            WidthMode::Default
+        };
+        layout.resolve_detail_width(mode)
+    } else {
+        ui::DETAIL_WIDTH
+    };
+    // 三个槽都给显式宽：Dock 只对最后一个可见槽留伸缩，
+    // 前面不收口的槽会把"指定宽"当 flex-basis 再抢一份剩余。
+    if layout.detail_expanded && shown {
+        // 占满：内容栏这一轮不参与布局，它那一格归详情。
+        return (sidebar, 0.0, (layout.window_width - sidebar).max(0.0));
+    }
+    let taken = if shown { detail } else { 0.0 };
+    let content = (layout.window_width - sidebar - taken).max(0.0);
+    (sidebar, content, detail)
+}
+
+/// 母版的中心布局：侧栏给固定宽、内容吃剩余、详情给固定宽。
+pub(super) fn center_layout(
+    sidebar: &Entity<SidebarPanel>,
+    content: &Entity<ContentPanel>,
+    detail: &Entity<DetailPanel>,
+    sidebar_span: f32,
+    content_span: f32,
+    detail_span: f32,
+    cx: &App,
+) -> DockLayout {
+    DockLayout::h_split()
+        .child(
+            DockLayout::tabs().panel_view(panel_handle(sidebar.clone()), cx),
+            Some(px(sidebar_span)),
+        )
+        .child(
+            DockLayout::tabs().panel_view(panel_handle(content.clone()), cx),
+            Some(px(content_span)),
+        )
+        .child(
+            DockLayout::tabs().panel_view(panel_handle(detail.clone()), cx),
+            Some(px(detail_span)),
+        )
+}

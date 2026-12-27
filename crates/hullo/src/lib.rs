@@ -12,6 +12,7 @@ pub mod id;
 pub mod mediator;
 pub mod plugin;
 pub mod shell;
+pub mod sheet;
 pub mod state;
 pub mod surfaces;
 pub mod theme;

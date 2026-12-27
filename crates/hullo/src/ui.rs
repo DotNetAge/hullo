@@ -15,6 +15,10 @@ pub const HEADER_HEIGHT: f32 = 48.;
 pub const TOPBAR_HEIGHT: f32 = 48.;
 /// Sheet 的标题条高度。
 pub const SHEET_HEADER_HEIGHT: f32 = 52.;
+/// Sheet 抽屉动画时长：滑入与滑出同一时长。
+pub const SHEET_ANIM: std::time::Duration = std::time::Duration::from_millis(200);
+/// Sheet 背景遮罩的不透明度上限。
+pub const SHEET_SCRIM_ALPHA: f32 = 0.25;
 /// 折叠态标题交换区的高度：常态露标题，鼠标移上来换成展开按钮。
 pub const RAIL_ZONE_HEIGHT: f32 = 44.;
 /// 侧栏标题块的上内边距。
