@@ -20,29 +20,39 @@ hullo 把这些做成母版：**三栏是一份固定结构，不是可选项**�
 ## 特性
 
 - **三栏母版开箱即用**：侧栏可折叠成图标轨、可拖宽；内容栏是主工作面；详情可拖宽、可占满整个内容区、可关闭回池。
+- **不重复造组件**：侧栏、工具栏这些面直接落在 [gpui-kit](https://gpui-kit.com) 的成熟组件上——分节、节头折叠、条目悬停态、收起后的图标轨都是组件给的，hullo 只补声明与状态编排；组件与本框架的口径不一致时打最小补丁，不另画一套。
 - **零预制插件**：壳内不含任何业务条目。一个空项目启动后就是一份干净的三栏骨架。
 - **声明式装配**：插件在 `declare` 里往注册表写条目，不接触布局，也不接触编排状态。
 - **中介者模式**：界面状态的改变由 `ShellHost` 这唯一一条通道发出，视图不持有编排权，耦合只有一处。
 - **详情即显示位加池**：关闭不是销毁，条目进池；再次打开从池里取出，视图上下文仍在。
 - **五个覆盖面**：工具栏（可按内容区/详情区分栏挂载）、抽屉（可叠多层）、浮层、浮窗、设置页。
 - **一套主题两档明暗**：亮色与暗色共用同一套颜色令牌，界面各处只读令牌、不写色值。
+- **一条命令起项目**：`hullo init` 把 Cargo 清单、nightly 工具链、启动程序、`AGENTS.md` 和随项目下发的开发技能一次立好。
+- **技能随项目走**：项目里自带 `.agents/skills/`，人和 AI 接手时先读技能再写代码，不靠翻手册。
 - **原生窗口质感**：macOS 毛玻璃背景、交通灯位置、隐藏系统标题栏，视觉与系统一致。
 
 ## 快速开始
 
-需要 Rust nightly：
+先装脚手架，再生成项目——Cargo 清单、nightly 工具链、启动程序、`AGENTS.md`，以及 `.agents/skills/` 下的 `hullo-*` 开发技能：
 
 ```bash
-rustup toolchain install nightly
+brew tap DotNetAge/hullo
+brew install hullo
+hullo init my-app
+cd my-app && cargo run
 ```
 
-```toml
-# Cargo.toml
-[dependencies]
-hullo = "0.1"
+Homebrew tap 是首选，`brew upgrade hullo` 就是升级；tap 只有一份 formula，由发布产物自动同步，不手写版本号。没有 Homebrew 的机器用安装脚本：
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/DotNetAge/hullo/main/crates/hullo-cli/install.sh | sh
 ```
 
-> 必须使用 nightly 工具链，见下文「工具链与平台」。
+脚本按平台取包（macOS arm64/x86_64、Linux x86_64/aarch64）并校验校验和。想自己编：`cargo install --path crates/hullo-cli` 或 `cargo install --git https://github.com/DotNetAge/hullo hullo-cli`——CLI 只依赖 std，既不需要 nightly，也不需要 macOS。
+
+`hullo init <目录名>` 生成的骨架已能编译；`--hullo path:/abs/path/to/hullo/crates/hullo` 把依赖指到本地检出而不用 git 分支，`--force` 才覆盖已存在文件（缺省一律跳过）。`hullo agents <目录名>` 只重放技能，用于升级依赖后的存量项目。
+
+hullo 未发布到 crates.io，生成的清单依赖仓库地址，因此首次构建需要联网从 git 取，并且要 nightly 工具链，见下文「工具链与平台」。
 
 一个最小可运行的应用，60 行以内：
 
@@ -114,6 +124,22 @@ fn main() {
 
 完整示例在 [`examples/hello`](examples/hello)：一个邮件客户端，含侧栏分组与角标、详情工具栏、抽屉表单。
 
+## 用技能开发
+
+`hullo init` 会在项目里放一个 `.agents/skills/`，五份技能按「什么时候需要读」切开，不按模块切：
+
+| 技能 | 什么时候读 |
+|---|---|
+| `hullo-shell-integration` | 新建宿主、装插件、`ShellHost` 怎么调、启动报错怎么修。这是总纲，也是「组件库有的先查组件库」这条纪律的出处 |
+| `hullo-sidebar` | 加侧栏行与分组、节头折叠、收起成图标轨，或宿主自己用 `Sidebar` 组件画整栏 |
+| `hullo-content-detail` | 注册内容条目、切活动条目、详情宽度档、关闭回池后再次打开 |
+| `hullo-overlays-and-prefs` | 抽屉、浮层、浮窗、设置页与设置行 |
+| `hullo-plugin-authoring` | 从零写一个插件：选面、写 `declare`、建视图、装配自测 |
+
+生成的 `AGENTS.md` 第一条军规就是「写 hullo 应用代码或插件，必须先读 `.agents/skills/` 里对应技能再动手」，下面跟一张任务到技能的对照表。升级依赖后 `hullo agents <目录名>` 只重放技能，不动业务代码。
+
+技能不是给文档加一层壳。写的是「这一面能声明什么、写错了会看到什么现象、当前实现里哪几处和文档口径还不一致」——最后那条只有读源码才写得出来。源码仓库里它们在 [`skills/`](skills)，跟着框架一起版本化。
+
 ## 三栏与插件模型
 
 宿主只实现 `AppEntry::initialize`，界面骨架完全由框架给出；业务以 `Plugin` 的形式装进去。
@@ -136,6 +162,8 @@ pub trait Plugin {
 | Sidebar | 导航。可折叠成图标轨，可拖宽 | 否 |
 | Content | 主工作面。同一时刻一个活动条目 | 否 |
 | Detail | 旁侧详情。可拖宽、可占满内容区、可关闭回池 | 是 |
+
+侧栏整栏由 gpui-kit 的 `Sidebar` 组件渲染，不是本框架自绘：分节、节头折叠、条目悬停态、徽标、收起后的图标轨都由组件实现，hullo 侧只维护声明与展开/收起状态。收起宽度用 `ui::RAIL_WIDTH` 经 `collapsed_width` 传进去，收起动画也在组件里，不另写一套。
 
 详情支持四档宽度声明，显示哪个条目就用哪个条目的声明宽，切换时不会乱跳：
 
@@ -180,6 +208,8 @@ host.toggle_sidebar_compact(cx)?; // 折叠或展开侧栏
 - [`DESIGN.md`](DESIGN.md)：总体设计。母版结构、装配入口、编排状态、插件生命周期。
 - [`DESIGN-SURFACES.md`](DESIGN-SURFACES.md)：八个界面面的契约。每一面能声明什么、行为边界、实现写法。
 - [`DESIGN-UI.md`](DESIGN-UI.md)：视觉规范。几何、字号、间距、色彩、明暗两档的取值。
+- [`DESIGN-CLI.md`](DESIGN-CLI.md)：脚手架设计。命令面、生成树、发布与安装（Homebrew tap 与安装脚本）、非目标。
+- [`skills/`](skills)：随项目下发的五份开发技能。
 - [`TODO.md`](TODO.md)：尚未完成与尚未验证的部分。
 
 ## 许可

@@ -20,29 +20,39 @@ hullo makes that skeleton a master layout: **the three panes are a fixed structu
 ## Features
 
 - **Three-pane shell, ready to use** — the sidebar collapses into an icon rail and resizes; the content pane is the main work area; the detail pane resizes, can take over the whole content area, and closes back into a pool.
+- **No reinvented widgets** — the sidebar and toolbars sit on mature [gpui-kit](https://gpui-kit.com) components: sections, collapsible section headers, row hover states and the icon rail all come from the component library, and hullo only adds declarations and shell state. Where the component disagrees with this framework, it gets a minimal patch rather than a second hand-drawn copy.
 - **Zero prebuilt plugins** — the framework ships no business entries. A fresh project starts as a clean skeleton.
 - **Declarative assembly** — plugins write entries into registries from `declare`; they never touch layout or shell state.
 - **One mediator** — every change to shell state goes through `ShellHost`. Views hold no orchestration power, so coupling lives in exactly one place.
 - **Detail as a slot plus a pool** — closing does not destroy. The entry returns to a pool and comes back with its view context intact.
 - **Five surfaces** — toolbar (mountable per content or detail pane), sheet (stackable), overlay, floater, settings page.
 - **Two themes, one token set** — light and dark share the same color tokens; widgets read tokens and never hard-code colors.
+- **One command to start a project** — `hullo init` writes the Cargo manifest, the nightly toolchain pin, the entry program, `AGENTS.md` and the bundled development skills in one go.
+- **Skills ship with the project** — `.agents/skills/` comes along, so whoever picks the project up (person or model) reads the skills before writing code instead of hunting for a manual.
 - **Native window feel** — macOS blurred background, traffic-light position, hidden system title bar.
 
 ## Quick start
 
-Requires Rust nightly:
+Install the scaffolder, then generate a project — Cargo manifest, nightly toolchain pin, entry program, `AGENTS.md` and the `hullo-*` development skills under `.agents/skills/`:
 
 ```bash
-rustup toolchain install nightly
+brew tap DotNetAge/hullo
+brew install hullo
+hullo init my-app
+cd my-app && cargo run
 ```
 
-```toml
-# Cargo.toml
-[dependencies]
-hullo = "0.1"
+The Homebrew tap is the default route — `brew upgrade hullo` is the upgrade path, and the tap carries a single formula that is synced from release artifacts rather than hand-written. Without Homebrew, use the installer:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/DotNetAge/hullo/main/crates/hullo-cli/install.sh | sh
 ```
 
-> A nightly toolchain is required — see [Toolchain and platforms](#toolchain-and-platforms).
+The installer picks the binary for your platform (macOS arm64/x86_64, Linux x86_64/aarch64) and verifies its checksum. Prefer building it yourself? `cargo install --path crates/hullo-cli` or `cargo install --git https://github.com/DotNetAge/hullo hullo-cli` — the CLI depends only on std, so it needs neither a nightly toolchain nor macOS.
+
+`hullo init <dir>` writes a skeleton that already compiles; `--hullo path:/abs/path/to/hullo/crates/hullo` points the dependency at a local checkout instead of the git branch, and `--force` overwrites existing files (nothing is overwritten by default). `hullo agents <dir>` re-drops just the skills, for projects created before an upgrade.
+
+hullo is not published on crates.io; the generated manifest depends on the repository, so the first build fetches it from git and needs nightly — see [Toolchain and platforms](#toolchain-and-platforms).
 
 A complete, runnable app in under 60 lines:
 
@@ -114,6 +124,22 @@ The second argument to `run_with_assets` is the icon set: pass `AllAssets` (the 
 
 A fuller example lives in [`examples/hello`](https://github.com/DotNetAge/hullo/tree/main/examples/hello): a mail client with sidebar groups and badges, detail toolbar actions, and a sheet-based compose form.
 
+## Developing with the skills
+
+`hullo init` drops a `.agents/skills/` into the project. The five skills are split by *when you need to read one*, not by module:
+
+| Skill | When to read it |
+|---|---|
+| `hullo-shell-integration` | New host, installing plugins, how to call `ShellHost`, fixing a start-up error. The overview, and the source of the "check the component library first" rule |
+| `hullo-sidebar` | Sidebar rows and groups, collapsible section headers, the icon rail, or drawing the whole pane with the `Sidebar` component |
+| `hullo-content-detail` | Registering content entries, switching the active one, detail width modes, reopening from the pool |
+| `hullo-overlays-and-prefs` | Sheets, overlays, floaters, settings page and rows |
+| `hullo-plugin-authoring` | Writing a plugin from scratch: pick the surface, write `declare`, build the view, self-test the assembly |
+
+The generated `AGENTS.md` opens with a hard rule — "any hullo application or plugin code starts by reading the matching skill under `.agents/skills/`" — followed by a task-to-skill table. After an upgrade, `hullo agents <dir>` re-drops just the skills and leaves business code alone.
+
+The skills are not a wrapper around the docs. What they say is what the code says: what a surface can declare, what actually happens when you get it wrong, and which documented rules the current implementation does not yet honour — that last part only comes from reading the source. In this repository they live under [`skills/`](skills) and are versioned with the framework.
+
 ## Three panes and the plugin model
 
 The host implements a single method, `AppEntry::initialize`; the shell provides the entire skeleton, and features plug in as `Plugin`s.
@@ -136,6 +162,8 @@ Each pane has a fixed responsibility:
 | Sidebar | Navigation. Collapses to an icon rail; resizes | No |
 | Content | Main work area. One active entry at a time | No |
 | Detail | Side detail. Resizes, can take over the content area, closes into a pool | Yes |
+
+The whole sidebar is rendered by gpui-kit's `Sidebar` component, not hand-drawn here: sections, collapsible headers, row hover states, badges and the collapsed icon rail all come from the component, and hullo only maintains declarations and the expanded/collapsed state. The rail width goes in through `collapsed_width(ui::RAIL_WIDTH)`, and the collapse animation is the component's as well.
 
 The detail pane accepts four width declarations. The visible entry's declaration wins, so switching entries never makes the pane jump around:
 
@@ -180,6 +208,8 @@ Beyond the three panes, the framework provides four optional layers plus a setti
 - [`DESIGN.md`](https://github.com/DotNetAge/hullo/blob/main/DESIGN.md) — overall design: master layout, assembly entry points, shell state, plugin lifecycle.
 - [`DESIGN-SURFACES.md`](https://github.com/DotNetAge/hullo/blob/main/DESIGN-SURFACES.md) — contracts for all eight surfaces: what each can declare, behavioral boundaries, implementation notes.
 - [`DESIGN-UI.md`](https://github.com/DotNetAge/hullo/blob/main/DESIGN-UI.md) — visual specification: geometry, type scale, spacing, color, light and dark values.
+- [`DESIGN-CLI.md`](https://github.com/DotNetAge/hullo/blob/main/DESIGN-CLI.md) — scaffolder design: command surface, generated tree, release and installation (Homebrew tap, installer script), non-goals.
+- [`skills/`](https://github.com/DotNetAge/hullo/tree/main/skills) — the five development skills shipped with each project.
 - [`TODO.md`](https://github.com/DotNetAge/hullo/blob/main/TODO.md) — what is unfinished and what is unverified.
 
 ## License
