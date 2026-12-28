@@ -1,0 +1,193 @@
+---
+name: hullo-plugin-authoring
+description: 从零写一个 hullo 插件：选面、写 declare、建视图、接意图、装配自测。当要「给 hullo 应用加一个功能、写一个 hullo 插件、插件怎么声明侧栏和内容、插件怎么拿到壳、插件写完不显示」时使用；提到 hullo 插件、Plugin trait、declare、install 时主动使用。
+metadata:
+  name_zh: hullo 插件编写
+  version: 1.0.0
+  author: Ray
+---
+
+# hullo 插件编写
+
+## 何时使用
+
+- 给已有 hullo 应用加一个新的业务功能（一面或多面）
+- 把一个已有模块改造成插件
+- 插件装上了但界面没变、点了没反应、启动校验不过
+
+面的数据结构细节不在本文：侧栏 → `hullo-sidebar`，内容与详情 → `hullo-content-detail`，浮层与设置 → `hullo-overlays-and-prefs`，宿主与校验 → `hullo-shell-integration`。
+
+## 前提事实：插件是源码，编译期链接
+
+- 插件通过 `app.install(impl Plugin + 'static)` 装箱进二进制，与进程同寿命。
+- 没有热插拔、没有卸载、没有插件清单文件，也没有运行期加载代码的入口。
+- 「加一个插件」= 加一个模块 + 在宿主 `initialize` 里 `install` + 重新编译。
+- 需要运行期可变的部分（权限下发、动态菜单）用注册表的运行期增删表达，不是加载代码。
+
+## S1 最小可编译插件（照抄可跑）
+
+```rust
+// crates/app/src/plugins/notes.rs
+use hullo::gpui_kit::assets::IconName;
+use hullo::gpui_kit::component::h_flex;
+use hullo::gpui_kit::*;
+use hullo::surfaces::{ContentEntry, DetailEntry, Row, Section, WidthMode};
+use hullo::{App, Plugin, StartupError, View};
+
+pub struct Notes;
+
+impl Plugin for Notes {
+    fn declare(&self, app: &mut App) -> Result<(), StartupError> {
+        app.sidebar()
+            .section(Section::new("notes").title("笔记").order(10))
+            .row(Row::nav("notes-all", "全部笔记").icon(IconName::Notebook));
+
+        app.content().entry(
+            ContentEntry::new("notes-all", View::new(|_, cx| cx.new(|_| NotesView).into()))
+                .title("全部笔记")
+                .order(10),
+        );
+
+        app.detail().entry(
+            DetailEntry::new("note-detail", "笔记", View::new(|_, cx| cx.new(|_| NoteView).into()))
+                .icon(IconName::FileText)
+                .width(WidthMode::Preferred(360)),
+        );
+        Ok(())
+    }
+}
+
+struct NotesView;
+
+impl Render for NotesView {
+    fn render(&mut self, _: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
+        h_flex().size_full().p_4().child(div().text_sm().child("还没有笔记"))
+    }
+}
+
+struct NoteView;
+
+impl Render for NoteView {
+    fn render(&mut self, _: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
+        div().size_full().p_4().child(div().text_sm().child("选中一条笔记"))
+    }
+}
+```
+
+宿主侧接上：
+
+```rust
+impl AppEntry for Workspace {
+    fn initialize(&mut self, app: &mut App) -> Result<(), StartupError> {
+        app.install(crate::plugins::notes::Notes);
+        Ok(())
+    }
+}
+```
+
+四件事必须对上：`Row::nav` 的 id 与 `ContentEntry` 的 id 同名（联动）、`ContentEntry` 至少一个（否则界面空）、`title` 给栏头用、`View` 用工厂。
+
+## S2 选面
+
+| 用户要的 | 注册到 | 需要读 |
+|---|---|---|
+| 左侧导航入口 | `app.sidebar()` 的 `Row::nav` + 同名 `ContentEntry` | `hullo-sidebar` |
+| 主工作面 | `app.content()` | `hullo-content-detail` |
+| 并排细节轨道 | `app.detail()`（`owner` 指向上面的内容 id） | `hullo-content-detail` |
+| 栏头一个小按钮 | `app.toolbar()` | `hullo-content-detail` |
+| 编辑表单 / 长文工作面 | `app.sheet()` 或 `ShellHost::open_sheet` | `hullo-overlays-and-prefs` |
+| 打断确认 | `app.overlay()` 的 `Modal` | `hullo-overlays-and-prefs` |
+| 设置开关 | `app.settings()` 的 `PrefRow` | `hullo-overlays-and-prefs` |
+| 独立小窗 | `app.floater()` | `hullo-overlays-and-prefs` |
+
+只加一个入口不需要自己画布局：导航行 + 内容条目就是最省的一套。
+
+## S3 视图要发意图
+
+壳在装配期不存在，插件在 `declare` 里取槽，把槽交给视图：
+
+```rust
+use hullo::{HostSlot, Id};   // 槽类型实际是 Rc<RefCell<Option<Rc<dyn ShellHost>>>>
+
+pub struct Notes { slot: HostSlot }
+
+impl Plugin for Notes {
+    fn declare(&self, app: &mut App) -> Result<(), StartupError> {
+        let slot = self.slot.clone();
+        app.content().entry(ContentEntry::new(
+            "notes-all",
+            View::new(move |_, cx| {
+                cx.new(|_| NotesView { slot: slot.clone() }).into()
+            }),
+        ).title("全部笔记"));
+        Ok(())
+    }
+}
+```
+
+```rust
+// 视图里
+if let Some(host) = self.slot.borrow().clone() {
+    host.open_detail(Id::from("note-detail"), cx).ok();
+}
+```
+
+- 每次都从槽里取，`None` 时什么也不做；不要缓存 `Rc<dyn ShellHost>`（壳销毁后是悬空）。
+- `mount` 阶段 `app.services().shell_host()` 仍是 `None`——壳在 `mount` 之后才建，只有 `HostSlot` 这条是通的。
+- 插件之间互调能力走 `app.services().provide(Rc::new(MyService{..}))` 与 `optional::<MyService>()`；同类型重复 `provide` 直接 `AlreadyProvided`。
+
+## S4 视图自己带状态
+
+```rust
+struct NotesView { slot: HostSlot, selected: Option<Id> }
+
+impl Render for NotesView {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let on_pick = cx.listener(|this: &mut Self, id: Id, _: &ClickEvent, cx: &mut Context<Self>| {
+            this.selected = Some(id);
+            cx.notify();
+        });
+        /* 行点击调 on_pick(id) */
+    }
+}
+```
+
+- 视图状态放在实体里；不要往注册表里塞可变状态，注册表是装配期的。
+- 需要订阅别人的实体用 `cx.subscribe` / `observe`；壳不对外发「内容已切换」事件，跟随切换只能在自己发 `activate_content` 的地方同步更新。
+
+## S5 装配与自测
+
+```bash
+cargo check -p <宿主 crate>
+cargo run -p <宿主 crate>
+```
+
+- 启动失败先对照 `hullo-shell-integration` 的 `StartupError` 定位表，不要靠改代码试。
+- 需要验某一种形态（收起、占满、压抽屉）时用环境变量开一段临时分支；形态本身要在正常路径上可复现，别把开关当功能。
+
+## 插件自检八条
+
+1. id 带插件前缀（`notes-all` 而不是 `all`），跨插件不撞。
+2. 每个 `Row::nav` 都有同名 `ContentEntry`；`Action` 行不用（壳不调它的回调）。
+3. `DetailEntry::owner` 指向已注册的 content id；工具条目的 owner 指向 detail id。
+4. 视图里没有标题栏；标题给 `ContentEntry::title` / `DetailEntry::title`。
+5. 颜色取 `cx.theme()`，尺寸取 `hullo::ui::*` 常量或组件尺寸档。
+6. 自绘前先过 `hullo-shell-integration` 的「自绘前先查 gpui-kit」表。
+7. `declare` 里没有 I/O、没有建实体。
+8. 插件能单独删掉（只删模块 + 一行 install）而不破坏编译。
+
+## 纪律边界
+
+- 禁止把插件写成「改壳代码」：壳的 `panels.rs` / `render.rs` 不是插件扩展点。
+- 禁止跨插件直接引用对方的实体或注册表；要共享就走 `services`。
+- 禁止为一个视觉分组注册多个 `Section`：一节里的行由多个来源贡献时用 `section().row()` 追加，不要各注册一节拼外观。
+- 禁止在插件里读环境变量决定产品行为（形态开关只用于验证）。
+
+## 失败模式
+
+- 现象：插件装了，侧栏有行、点它内容不切换。原因：行 id 与 `ContentEntry` id 不同名。动作：对齐 id。
+- 现象：界面一片空。原因：只注册了 detail/floater，没有 content 条目，活动条目为空。动作：至少一个 content 条目并 `activate`。
+- 现象：`StartupError::DanglingRef`。原因：引用方先注册了。动作：先 content、再 detail、再 toolbar。
+- 现象：视图里点击无反应。原因：回调没走 `cx.listener`，或元素没有可点区域。动作：用 `cx.listener` 并给元素 `on_click`。
+- 现象：`mount` 里 `shell_host()` 是 `None`。原因：壳尚未构造。动作：改用 `declare` 里取的 `HostSlot`。
+- 现象：图标位置空白。原因：资产源不含该图标。动作：宿主改用 `AllAssets` 或自建 `icon_assets!`。
