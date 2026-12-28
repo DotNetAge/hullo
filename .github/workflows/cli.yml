@@ -33,8 +33,10 @@ jobs:
         if: startsWith(matrix.os, 'ubuntu')
         run: sudo apt-get update && sudo apt-get install -y musl-tools
 
+      # CLI 是独立 workspace，自带 stable 的 rust-toolchain.toml；仓库根那份是 nightly（给 gpui 用的），
+      # 所以目标平台必须显式装到 stable，否则装到 nightly、构建用 stable，直接 E0463 找不到 std。
       - name: 目标平台
-        run: rustup target add ${{ matrix.target }}
+        run: rustup target add --toolchain stable ${{ matrix.target }}
 
       - name: 构建
         working-directory: crates/hullo-cli
