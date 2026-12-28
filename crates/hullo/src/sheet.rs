@@ -25,11 +25,6 @@ pub(crate) struct SheetAnim {
     pub closing: Option<u64>,
 }
 
-/// ease-out 二次曲线：起步快、收尾缓，抽屉滑动的标准手感。
-fn ease_out_quad(delta: f32) -> f32 {
-    1.0 - (1.0 - delta) * (1.0 - delta)
-}
-
 /// 一层 Sheet：背景遮罩 + 标题条 + 内容区 + 可选底栏。整层 occlude：模态层，穿透一律阻断。
 ///
 /// `window_height` 是滑入/滑出的位移行程（层高即整窗高，y 偏移从层高到 0）。
@@ -62,7 +57,7 @@ pub(crate) fn sheet_layer(
     }
     let scrim = scrim.with_animation(
         format!("sheet-scrim-{}-{}", entry.id.as_str(), scrim_epoch),
-        Animation::new(ui::SHEET_ANIM).with_easing(ease_out_quad),
+        Animation::new(ui::SHEET_ANIM).with_easing(ui::ease_out_quad),
         move |el, delta| el.opacity(if scrim_closing { 1.0 - delta } else { delta }),
     );
 
@@ -136,7 +131,7 @@ pub(crate) fn sheet_layer(
     let panel = layer
         .with_animation(
             anim_id,
-            Animation::new(ui::SHEET_ANIM).with_easing(ease_out_quad),
+            Animation::new(ui::SHEET_ANIM).with_easing(ui::ease_out_quad),
             move |el, delta| {
                 let offset = window_height * if sliding_out { delta } else { 1.0 - delta };
                 el.top(px(offset)).bottom(px(-offset))

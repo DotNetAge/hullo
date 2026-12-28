@@ -1,14 +1,13 @@
 use crate::error::ShellError;
 use crate::id::Id;
 use crate::surfaces::{Surfaces, WidthMode};
+use crate::ui::{DETAIL_WIDTH, RAIL_WIDTH, SIDEBAR_WIDTH};
 
 /// 详情宽度的窗口上限系数：最多占（窗口宽 − 侧栏宽）的 70%。
 const DETAIL_MAX_RATIO: f32 = 0.7;
 
-const DETAIL_DEFAULT: f32 = 320.0;
+/// 详情宽度的下限。只约束仲裁，不参与绘制，所以留在这一侧。
 const DETAIL_MIN: f32 = 240.0;
-const SIDEBAR_DEFAULT: f32 = 248.0;
-const RAIL_WIDTH: f32 = 100.0;
 
 /// 编排状态。只有壳能写；插件通过 [`crate::ShellHost`] 发意图。
 ///
@@ -17,7 +16,7 @@ const RAIL_WIDTH: f32 = 100.0;
 /// 详情在不在、以及条带的显隐。
 #[derive(Debug, Clone)]
 pub struct Layout {
-    /// 侧栏收成图标轨道（80 宽），文字隐去、只剩图标。
+    /// 侧栏收成图标轨道（RAIL_WIDTH 宽），文字隐去、只剩图标。
     pub sidebar_compact: bool,
     /// 内容栏自身的头部条带。
     pub header_visible: bool,
@@ -37,8 +36,8 @@ impl Default for Layout {
             header_visible: true,
             footer_visible: true,
             detail_expanded: false,
-            sidebar_width: SIDEBAR_DEFAULT,
-            detail_width: DETAIL_DEFAULT,
+            sidebar_width: SIDEBAR_WIDTH,
+            detail_width: DETAIL_WIDTH,
             window_width: 1280.0,
         }
     }
@@ -69,7 +68,7 @@ impl Layout {
             return (self.window_width - self.sidebar_span()).max(DETAIL_MIN);
         }
         let raw = match mode {
-            WidthMode::Default => DETAIL_DEFAULT,
+            WidthMode::Default => DETAIL_WIDTH,
             WidthMode::Preferred(px) => px as f32,
             WidthMode::MatchContent => unreachable!("占满档在上面单独处理"),
             WidthMode::OpenMax => max,
@@ -197,9 +196,9 @@ mod tests {
     fn detail_width_arbitration_priority() {
         let mut layout = Layout::default();
         layout.window_width = 1200.0;
-        layout.sidebar_width = 248.0;
+        layout.sidebar_width = SIDEBAR_WIDTH;
         // 上限 = (1200-248)*0.7 = 666.4
-        assert_eq!(layout.resolve_detail_width(WidthMode::Default), 320.0);
+        assert_eq!(layout.resolve_detail_width(WidthMode::Default), DETAIL_WIDTH);
         assert_eq!(layout.resolve_detail_width(WidthMode::Preferred(500)), 500.0);
         assert!(approx(layout.resolve_detail_width(WidthMode::Preferred(900)), 666.4));
         assert!(approx(layout.resolve_detail_width(WidthMode::OpenMax), 666.4));
@@ -212,7 +211,7 @@ mod tests {
     fn compact_sidebar_widens_the_body_but_keeps_the_cap() {
         let mut layout = Layout::default();
         layout.window_width = 1200.0;
-        assert!(approx(layout.sidebar_span(), 248.0));
+        assert!(approx(layout.sidebar_span(), SIDEBAR_WIDTH));
         layout.toggle_sidebar_compact();
         assert!(approx(layout.sidebar_span(), RAIL_WIDTH));
         // 上限 = (1200-100)*0.7 = 770
@@ -226,6 +225,6 @@ mod tests {
     fn detail_never_exceeds_min_even_in_a_narrow_window() {
         let mut layout = Layout::default();
         layout.window_width = 300.0;
-        assert!(approx(layout.resolve_detail_width(WidthMode::Default), 240.0));
+        assert!(approx(layout.resolve_detail_width(WidthMode::Default), DETAIL_MIN));
     }
 }

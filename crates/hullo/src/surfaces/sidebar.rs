@@ -165,11 +165,53 @@ impl Section {
     }
 }
 
+/// 交给宿主自定义整栏内容时，能看到的那一点壳态。
+///
+/// 只给渲染真正需要的东西：收起与否、当前选中项。壳的内部状态不外泄。
+#[derive(Clone, Debug, Default)]
+pub struct SidebarRegion {
+    pub compact: bool,
+    pub selected: Option<Id>,
+}
+
+/// 宿主自定义的整栏内容。
+///
+/// 侧栏在装配期拿到的是一份工厂而不是实体：每次都按当前壳态重新构建，
+/// 这样 `Sidebar` 一类的组件能拿到最新的 collapsed / selected。
+#[derive(Clone)]
+pub struct SidebarContent(std::rc::Rc<dyn Fn(&SidebarRegion, &mut gpui_kit::Window, &mut gpui_kit::App) -> gpui_kit::AnyElement + 'static>);
+
+impl std::fmt::Debug for SidebarContent {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("SidebarContent(..)")
+    }
+}
+
+impl SidebarContent {
+    pub fn new(
+        f: impl Fn(&SidebarRegion, &mut gpui_kit::Window, &mut gpui_kit::App) -> gpui_kit::AnyElement
+        + 'static,
+    ) -> Self {
+        SidebarContent(std::rc::Rc::new(f))
+    }
+
+    pub(crate) fn build(
+        &self,
+        region: &SidebarRegion,
+        window: &mut gpui_kit::Window,
+        cx: &mut gpui_kit::App,
+    ) -> gpui_kit::AnyElement {
+        (self.0)(region, window, cx)
+    }
+}
+
 /// 侧栏注册表。顶行之下是产品标题块，再往下是若干节，脚底另有一个席位。
 #[derive(Default, Debug)]
 pub struct SidebarRegistry {
     pub header: Option<View>,
     pub footer: Option<View>,
+    /// 整栏自定义内容。设了它，标题块、节与脚底全部让位——区域归壳，内容归宿主。
+    pub content: Option<SidebarContent>,
     /// 侧栏标题块的主标题；留空则整块不渲染。
     pub title: Option<String>,
     /// 标题块的副标题，如版本号或工作区名。
@@ -194,6 +236,18 @@ impl SidebarRegistry {
     /// 设置侧栏标题块的副标题。
     pub fn subtitle(&mut self, subtitle: impl Into<String>) -> &mut Self {
         self.subtitle = Some(subtitle.into());
+        self
+    }
+
+    /// 整栏自定义：宿主自己用组件库的 `Sidebar` 一类搭内容，壳只提供区域。
+    ///
+    /// 与行表和节级 `custom` 的关系是"整栏优先"：设了整栏内容，其余声明不参与渲染。
+    pub fn content(
+        &mut self,
+        f: impl Fn(&SidebarRegion, &mut gpui_kit::Window, &mut gpui_kit::App) -> gpui_kit::AnyElement
+        + 'static,
+    ) -> &mut Self {
+        self.content = Some(SidebarContent::new(f));
         self
     }
 

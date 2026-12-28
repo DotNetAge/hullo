@@ -169,6 +169,15 @@ impl Render for ComposeTrail {
     }
 }
 
+/// 组件库的按钮与徽标在 `hullo` 里被同名类型遮住，示例里用两个小助手取原物。
+fn gpui_kit_button() -> hullo::gpui_kit::component::button::Button {
+    hullo::gpui_kit::component::button::Button::new("add-mail")
+}
+
+fn gpui_kit_badge(count: usize) -> hullo::gpui_kit::component::badge::Badge {
+    hullo::gpui_kit::component::badge::Badge::new().count(count)
+}
+
 struct Mail;
 
 impl Plugin for Mail {
@@ -176,6 +185,52 @@ impl Plugin for Mail {
         app.sidebar()
             .title("hullo")
             .subtitle("0.1 · 邮件示例");
+
+        // 宿主自建整栏内容的验证开关：置 HULLO_HOST_SIDEBAR=1，侧栏不再由壳画行，
+        // 而是宿主用组件库的 Sidebar 自己搭（键盘导航、无障碍角色、Badge 都来自组件）。
+        if std::env::var_os("HULLO_HOST_SIDEBAR").is_some() {
+            app.sidebar().content(|region, _window, _cx| {
+                use hullo::sidebar_kit::{Sidebar, SidebarGroup, SidebarMenu, SidebarMenuItem};
+                let inbox_active = region.selected.as_ref().is_some_and(|id| id.as_str() == "inbox");
+                let groups = SidebarGroup::new("工作区")
+                    .suffix(|_, _| {
+                        {
+                            use hullo::gpui_kit::component::Sizable as _;
+                            gpui_kit_button()
+                                .ghost()
+                                .xsmall()
+                                .icon(hullo::assets::IconName::Plus)
+                                .into_any_element()
+                        }
+                    })
+                    .child(
+                        SidebarMenu::new()
+                            .child(
+                                SidebarMenuItem::new("收件箱")
+                                    .id("inbox")
+                                    .icon(hullo::assets::IconName::Inbox)
+                                    .active(inbox_active),
+                            )
+                            .child(
+                                SidebarMenuItem::new("已发送")
+                                    .id("sent")
+                                    .icon(hullo::assets::IconName::Send)
+                                    .suffix(|_, _| gpui_kit_badge(3).into_any_element()),
+                            )
+                            .child(
+                                SidebarMenuItem::new("归档")
+                                    .id("archive")
+                                    .icon(hullo::assets::IconName::Archive),
+                            ),
+                    );
+                Sidebar::new("host-sidebar")
+                    .collapsed_width(hullo::ui::RAIL_WIDTH)
+                    .w(px(hullo::ui::SIDEBAR_WIDTH))
+                    .collapsed(region.compact)
+                    .child(groups)
+                    .into_any_element()
+            });
+        }
 
         app.sidebar()
             .section(Section::new("work").title("工作区"))

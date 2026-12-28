@@ -1,11 +1,18 @@
 [workspace]
 members = ["crates/hullo", "examples/hello"]
+# CLI 不依赖 gpui，也不依赖 macOS：独立 workspace，才能在任意机器/CI 上单独构建与安装。
+exclude = ["crates/hullo-cli"]
 resolver = "2"
 
 [workspace.package]
 version = "0.1.3"
 edition = "2024"
 license = "MIT"
+
+# 组件库的收起宽写死 48，母版栏位是 100，落地前先本地打一个可配收起宽的补丁。
+# 补丁内容只有 sidebar 一处：Sidebar::collapsed_width(px)，默认仍是 48。
+[patch.crates-io]
+gpui-component = { path = "vendor/gpui-component" }
 
 [workspace.dependencies]
 gpui-kit = "1.1"

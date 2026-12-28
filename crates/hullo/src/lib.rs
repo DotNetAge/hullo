@@ -35,6 +35,12 @@ pub use view::View;
 pub use gpui_kit;
 pub use gpui_kit::*;
 
+/// 组件库的侧栏组件，供宿主在 `SidebarRegistry::content` 里自建整栏内容。
+///
+/// 从这里取而不是直接依赖 `gpui_kit`：本仓对 `Sidebar` 打了可配收起宽的补丁
+/// （`Sidebar::collapsed_width`），母版的栏位宽 100 靠它落地。
+pub use gpui_kit::component::sidebar as sidebar_kit;
+
 pub fn version() -> &'static str {
     env!("CARGO_PKG_VERSION")
 }

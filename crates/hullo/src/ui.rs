@@ -3,6 +3,10 @@
 //! 这些值只属于壳的母版（侧栏行、轨道头、分隔条、工具轨、设置行）。
 //! 控件本身的尺寸档来自组件层（`Sizable`），不在这里重写。
 
+// 宽度三档是唯一的数值来源：`state.rs` 的宽度仲裁直接引用这三个常量，
+// `shell/render.rs` 的槽宽也取这里，测试断言同样引用它们。别处不得再写一份 248 / 100 / 320，
+// DESIGN-UI.md 的几何表指向这一处，改宽先改这里。
+
 /// 侧栏缺省宽度。
 pub const SIDEBAR_WIDTH: f32 = 248.;
 /// 侧栏收起为图标轨道时的宽度。
@@ -17,6 +21,8 @@ pub const TOPBAR_HEIGHT: f32 = 48.;
 pub const SHEET_HEADER_HEIGHT: f32 = 52.;
 /// Sheet 抽屉动画时长：滑入与滑出同一时长。
 pub const SHEET_ANIM: std::time::Duration = std::time::Duration::from_millis(200);
+/// 分组的展开/收起动画时长：只动高度，比抽屉短一档，避免侧栏里显得拖沓。
+pub const SECTION_ANIM: std::time::Duration = std::time::Duration::from_millis(180);
 /// Sheet 背景遮罩的不透明度上限。
 pub const SHEET_SCRIM_ALPHA: f32 = 0.25;
 /// 折叠态标题交换区的高度：常态露标题，鼠标移上来换成展开按钮。
@@ -36,9 +42,11 @@ pub const ROW_PAD_X: f32 = 10.;
 /// 侧栏内容区的上内边距。
 pub const SIDEBAR_PAD_TOP: f32 = 2.;
 /// 分组标题上方的留白。
-pub const SECTION_TITLE_TOP: f32 = 20.;
+pub const SECTION_TITLE_TOP: f32 = 24.;
 /// 分组标题下方的留白。
-pub const SECTION_TITLE_BOTTOM: f32 = 6.;
+pub const SECTION_TITLE_BOTTOM: f32 = 10.;
+/// 小字节头的上下内边距：节头高度靠它撑出可点的目标，而不是靠外留白。
+pub const SECTION_LABEL_PAD_Y: f32 = 4.;
 /// 图标边长。
 pub const ICON_SIZE: f32 = 16.;
 /// 行内图标与文字的间距。
@@ -51,3 +59,10 @@ pub const DIVIDER: f32 = 1.;
 ///
 /// 小于 1 才能透出窗口级的背景模糊；取值过高玻璃感消失，过低文字对比不足。
 pub const SIDEBAR_GLASS_ALPHA: f32 = 0.72;
+
+/// 壳的统一缓动：起步快、收尾缓。
+///
+/// 抽屉滑入滑出与分组收展共用同一条曲线，动效口径只在这里定义一次。
+pub fn ease_out_quad(delta: f32) -> f32 {
+    1.0 - (1.0 - delta) * (1.0 - delta)
+}

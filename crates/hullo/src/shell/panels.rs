@@ -11,7 +11,11 @@ use gpui_kit::component::{
     h_flex, v_flex,
 };
 use gpui_kit::*;
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
+
+mod header;
+
+use self::header::PanelHeader;
 
 // ---------------------------------------------------------------------------
 // 三栏面板
@@ -23,8 +27,16 @@ pub(crate) struct SidebarPanel {
     focus: FocusHandle,
     /// 折叠态下鼠标是否停在标题区；停住时标题让位给展开按钮。
     rail_hover: bool,
-    /// 已折叠分组的 id 集合；点击分组标题行切换，只影响行的显隐。
+    /// 已折叠分组的 id 集合；点击节头切换，只影响行的显隐。
     collapsed_sections: HashSet<Id>,
+    /// 每种分组的折叠动画代次：每次切换换代，动画元素 id 换代才重放，不换代则跨帧稳定。
+    section_epochs: HashMap<Id, u64>,
+    /// 动画代次计数器：打开与收起共用一条单调轴，保证代次永不复用。
+    anim_epoch: u64,
+    /// 鼠标停在哪个节头上；展开态的折叠箭头只在悬停时出现，靠它决定画不画。
+    hovered_section: Option<Id>,
+    /// 每种分组上一次切换的时刻，用来挡掉动画未走完的重入点击。
+    section_toggled_at: HashMap<Id, std::time::Instant>,
 }
 
 impl SidebarPanel {
@@ -34,6 +46,10 @@ impl SidebarPanel {
             shell,
             rail_hover: false,
             collapsed_sections: HashSet::new(),
+            section_epochs: HashMap::new(),
+            anim_epoch: 0,
+            hovered_section: None,
+            section_toggled_at: HashMap::new(),
             focus: cx.focus_handle(),
         }
     }
@@ -69,7 +85,7 @@ impl DockPanel for SidebarPanel {
 }
 
 impl Render for SidebarPanel {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let bg = cx.theme().sidebar;
         let border = cx.theme().sidebar_border;
         let muted = cx.theme().muted_foreground;
@@ -77,7 +93,7 @@ impl Render for SidebarPanel {
         let accent = cx.theme().sidebar_accent;
         let primary = cx.theme().primary;
 
-        let (selected, product, subtitle, sections, compact) = {
+        let (selected, product, subtitle, sections, compact, host_content) = {
             let state = self.state.borrow();
             let sidebar = &state.core.surfaces.sidebar;
             let selected = sidebar.selected().cloned();
@@ -105,8 +121,12 @@ impl Render for SidebarPanel {
             let product = sidebar.title.clone();
             let subtitle = sidebar.subtitle.clone();
             let compact = state.core.layout.sidebar_compact;
-            (selected, product, subtitle, sections, compact)
+            let host_content = sidebar.content.clone();
+            (selected, product, subtitle, sections, compact, host_content)
         };
+
+        // 整栏交给宿主时：区域（底色、玻璃、分隔线、顶行、标题块）归壳，
+        // 顶行以下画什么归宿主；宿主拿 `SidebarRegion` 的 compact / selected 决定自己的折叠与选中态。
 
         // 顶行：左端是窗口交通灯的地盘，壳只在自己这一侧放工具按钮。
         // 折叠态这里不放按钮：整栏收到 100 宽后，右端按钮会顶到窗口交通灯上。
@@ -202,75 +222,123 @@ impl Render for SidebarPanel {
             .min_h_0()
             .pt(px(ui::SIDEBAR_PAD_TOP))
             .overflow_y_scroll();
+        if let Some(content) = &host_content {
+            let region = crate::surfaces::SidebarRegion {
+                compact,
+                selected: selected.clone(),
+            };
+            body = body.child(content.build(&region, window, cx));
+        } else {
         for section in sections {
-            // 折叠只影响行显隐：标题行始终可见（点击展开），轨模式无折叠概念。
-            let section_collapsed = !compact && self.collapsed_sections.contains(&section.id);
-            // 带图标的分组是一个可读的标题行；不带图标的只是一行小字标签。
-            if !compact {
-                if let Some(icon) = section.icon {
-                    let section_id = section.id.clone();
-                    let collapsed = self.collapsed_sections.contains(&section.id);
-                    body = body.child(
-                        h_flex()
-                            .id(format!("hullo-section-{}", section.id))
-                            .cursor_pointer()
-                            .h(px(ui::ROW_HEIGHT))
-                            .mx(px(ui::SIDEBAR_PAD_X))
-                            .mt(px(ui::SECTION_TITLE_TOP))
-                            .mb(px(ui::SECTION_TITLE_BOTTOM))
-                            .px(px(ui::ROW_PAD_X))
-                            .gap(px(ui::ICON_GAP))
-                            .items_center()
-                            .text_sm()
-                            .font_weight(gpui_kit::FontWeight::MEDIUM)
-                            .text_color(fg)
-                            .child(
-                                div()
-                                    .w(px(ui::ICON_SIZE))
-                                    .flex_shrink_0()
-                                    .text_color(muted)
-                                    .child(icon),
-                            )
-                            .child(div().flex_1().min_w_0().child(section_title(section.title)))
-                            .child(
-                                div()
-                                    .w(px(ui::ICON_SIZE))
-                                    .flex_shrink_0()
-                                    .text_color(muted)
-                                    .child(if collapsed {
-                                        IconName::ChevronRight
-                                    } else {
-                                        IconName::ChevronDown
-                                    }),
-                            )
-                            .on_click(cx.listener(move |this: &mut SidebarPanel, _, _, cx| {
-                                if !this.collapsed_sections.remove(&section_id) {
-                                    this.collapsed_sections.insert(section_id.clone());
-                                }
-                                cx.notify();
-                            })),
-                    );
-                } else if let Some(title) = section.title {
-                    body = body.child(
-                        div()
-                            .px(px(ui::SIDEBAR_PAD_X + ui::ROW_PAD_X))
-                            .mt(px(ui::SECTION_TITLE_TOP))
-                            .mb(px(ui::SECTION_TITLE_BOTTOM))
-                            .text_xs()
-                            .text_color(muted)
-                            .child(title),
-                    );
+            // 折叠只影响行显隐：节头始终可见（点它展开），轨模式无节头也无折叠。
+            // 两种密度用同一个节头：带图标的是「图标 + 标题行」，不带的是一行小字标签。
+            // 两者都可折叠；点它只切本组显隐，不导航、不改选中项。
+            if !compact && (section.icon.is_some() || section.title.is_some()) {
+                let section_id = section.id.clone();
+                let hover_id = section_id.clone();
+                let click_id = section_id.clone();
+                let collapsed = self.collapsed_sections.contains(&section.id);
+                let hovered = self.hovered_section.as_ref() == Some(&section.id);
+                let mut head = h_flex()
+                    .id(format!("hullo-section-{}", section.id))
+                    .cursor_pointer()
+                    .mx(px(ui::SIDEBAR_PAD_X))
+                    .mt(px(ui::SECTION_TITLE_TOP))
+                    .mb(px(ui::SECTION_TITLE_BOTTOM))
+                    .px(px(ui::ROW_PAD_X))
+                    .gap(px(ui::ICON_GAP))
+                    .items_center();
+                if section.icon.is_some() {
+                    head = head
+                        .h(px(ui::ROW_HEIGHT))
+                        .text_sm()
+                        .font_weight(gpui_kit::FontWeight::MEDIUM)
+                        .text_color(fg);
+                    if let Some(icon) = section.icon {
+                        head = head.child(
+                            div()
+                                .w(px(ui::ICON_SIZE))
+                                .flex_shrink_0()
+                                .text_color(muted)
+                                .child(icon),
+                        );
+                    }
+                } else {
+                    head = head
+                        .py(px(ui::SECTION_LABEL_PAD_Y))
+                        .text_xs()
+                        .text_color(muted);
                 }
+                head = head.child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .child(section.title.clone().unwrap_or_default()),
+                );
+                // 折叠指示：折叠时必显，展开时只在悬停出现；格子常驻，
+                // 否则悬停瞬间标题可用宽会变、文字会跳。
+                let glyph = if collapsed {
+                    Some(IconName::ChevronRight)
+                } else if hovered {
+                    Some(IconName::ChevronDown)
+                } else {
+                    None
+                };
+                body = body.child(
+                    head.child(
+                        div()
+                            .w(px(ui::ICON_SIZE))
+                            .flex_shrink_0()
+                            .text_color(muted)
+                            .children(glyph),
+                    )
+                    .on_hover(cx.listener(move |this: &mut SidebarPanel, hovered: &bool, _, cx| {
+                        // 只清自己那一格：鼠标从 A 移到 B 时，两栏的进出事件次序不定，
+                        // 若无条件清空，A 的离开会把 B 的悬停状态抹掉。
+                        let next = if *hovered {
+                            Some(hover_id.clone())
+                        } else if this.hovered_section.as_ref() == Some(&hover_id) {
+                            None
+                        } else {
+                            this.hovered_section.clone()
+                        };
+                        if this.hovered_section != next {
+                            this.hovered_section = next;
+                            cx.notify();
+                        }
+                    }))
+                    .on_click(cx.listener(move |this: &mut SidebarPanel, _, _, cx| {
+                        // 上一段收展还没走完就再点，动画按 id 换代是从 delta 0 重算，
+                        // 高度会从当前位置跳到极值再走。180ms 内直接不理会这一击，
+                        // 视觉上只是“点击稍慢一拍”，不会有跳变。
+                        let now = std::time::Instant::now();
+                        if let Some(at) = this.section_toggled_at.get(&click_id) {
+                            if now.duration_since(*at) < ui::SECTION_ANIM {
+                                return;
+                            }
+                        }
+                        this.section_toggled_at.insert(click_id.clone(), now);
+                        if !this.collapsed_sections.remove(&click_id) {
+                            this.collapsed_sections.insert(click_id.clone());
+                        }
+                        // 换代次：本次展开/收起是一个新动画实例，元素 id 变了才重放。
+                        this.anim_epoch += 1;
+                        let epoch = this.anim_epoch;
+                        this.section_epochs.insert(click_id.clone(), epoch);
+                        cx.notify();
+                    })),
+                );
             }
             let indent = if section.icon.is_some() {
                 px(ui::INDENT_STEP)
             } else {
                 px(0.)
             };
+            // 行先攒成一块，再交给折叠容器包起来：收起时只把容器高度收到 0，
+            // 行不卸载——卸载式显隐只能硬切，没有东西可以收放。
+            let row_count = section.rows.len();
+            let mut rows: Vec<AnyElement> = Vec::with_capacity(row_count);
             for row in section.rows {
-                if section_collapsed {
-                    continue;
-                }
                 let is_selected = selected.as_ref().is_some_and(|s| *s == row.id);
                 let mut item = h_flex()
                     .id(format!("hullo-row-{}", row.id))
@@ -280,7 +348,7 @@ impl Render for SidebarPanel {
                     .rounded(px(ui::ROW_RADIUS))
                     .cursor_pointer()
                     .text_sm()
-                    .text_color(if is_selected { fg } else { fg });
+                    .text_color(fg);
                 if compact {
                     item = item.justify_center().mx(px(ui::SIDEBAR_PAD_X));
                 } else {
@@ -288,6 +356,10 @@ impl Render for SidebarPanel {
                         .mx(px(ui::SIDEBAR_PAD_X))
                         .px(px(ui::ROW_PAD_X))
                         .pl(px(ui::ROW_PAD_X) + indent);
+                }
+                // 悬停底走 list 系列（DESIGN-UI §8.2）：选中行已有选中底，不再叠加。
+                if !is_selected {
+                    item = item.hover(|this| this.bg(cx.theme().list_hover));
                 }
                 if is_selected {
                     item = item
@@ -328,18 +400,50 @@ impl Render for SidebarPanel {
                 let click_id = row.id.clone();
                 let kind = row.kind;
                 let shell = self.shell.clone();
-                body = body.child(item.on_click(cx.listener(
-                    move |_this: &mut SidebarPanel, _, _, cx| {
-                        if kind == RowKind::Action {
-                            return;
-                        }
-                        let click_id = click_id.clone();
-                        deferred(shell.clone(), cx, move |shell, cx| {
-                            shell.on_nav_click(click_id, cx);
-                        });
-                    },
-                )));
+                rows.push(
+                    item.on_click(cx.listener(
+                        move |_this: &mut SidebarPanel, _, _, cx| {
+                            if kind == RowKind::Action {
+                                return;
+                            }
+                            let click_id = click_id.clone();
+                            deferred(shell.clone(), cx, move |shell, cx| {
+                                shell.on_nav_click(click_id, cx);
+                            });
+                        },
+                    ))
+                    .into_any_element(),
+                );
             }
+
+            // 折叠容器：高度在 0 与行总高之间插值，行被裁在容器里。
+            // 首次渲染（代次 0）与 rail 态没有折叠动作，直接给终值，不放动画。
+            let full = row_count as f32 * ui::ROW_HEIGHT;
+            let collapsed = !compact && self.collapsed_sections.contains(&section.id);
+            let epoch = self.section_epochs.get(&section.id).copied().unwrap_or(0);
+            let clip: AnyElement = if compact || epoch == 0 {
+                div()
+                    .overflow_hidden()
+                    .h(px(if collapsed { 0. } else { full }))
+                    .children(rows)
+                    .into_any_element()
+            } else {
+                let anim = Animation::new(ui::SECTION_ANIM).with_easing(ui::ease_out_quad);
+                div()
+                    .overflow_hidden()
+                    .children(rows)
+                    .with_animation(
+                        format!("hullo-section-body-{}-{}", section.id, epoch),
+                        anim,
+                        move |el, delta| {
+                            let progress = if collapsed { 1.0 - delta } else { delta };
+                            el.h(px(full * progress))
+                        },
+                    )
+                    .into_any_element()
+            };
+            body = body.child(clip);
+        }
         }
 
         // 侧栏底色半透明：底下是窗口级的背景模糊，于是得到 macOS 的毛玻璃观感。
@@ -352,12 +456,8 @@ impl Render for SidebarPanel {
             .child(top)
             .child(title_block)
             .child(body)
+            .into_any_element()
     }
-}
-
-/// 分组标题为空时给一个占位，避免标题行塌成零宽。
-fn section_title(title: Option<String>) -> String {
-    title.unwrap_or_default()
 }
 
 /// 渲染前从注册表抄出来的行快照：渲染期间不再借状态。
@@ -431,7 +531,6 @@ impl DockPanel for ContentPanel {
 
 impl Render for ContentPanel {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let border = cx.theme().border;
         let muted = cx.theme().muted_foreground;
 
         let (active, title, tool_views) = {
@@ -486,19 +585,7 @@ impl Render for ContentPanel {
             .map(|view| view.build(window, &mut *cx).into_any_element())
             .collect();
 
-        let mut head = h_flex()
-            .h(px(ui::HEADER_HEIGHT))
-            .flex_shrink_0()
-            .px_3()
-            .gap_2()
-            .items_center()
-            .border_b(px(ui::DIVIDER))
-            .border_color(border)
-            .child(div().text_sm().child(title))
-            .child(div().flex_1());
-        for tool in tools {
-            head = head.child(tool);
-        }
+        let head = PanelHeader::new(title).tools(tools).build(cx);
 
         let body: AnyElement = match built {
             Some(view) => view.into_any_element(),
@@ -629,56 +716,47 @@ impl Render for DetailPanel {
             .map(|view| view.build(window, &mut *cx).into_any_element())
             .collect();
 
-        let mut head = h_flex()
-            .h(px(ui::HEADER_HEIGHT))
-            .flex_shrink_0()
-            .px_3()
-            .gap_2()
-            .items_center()
-            .border_b(px(ui::DIVIDER))
-            .border_color(border);
-        if let Some(icon) = icon {
-            head = head.child(icon);
-        }
-        head = head.child(div().text_sm().child(title)).child(div().flex_1());
-        for tool in tools {
-            head = head.child(tool);
-        }
         let expanded = self.state.borrow().core.layout.detail_expanded;
-        head = head.child(
-            Button::new("hullo-expand-detail")
-                .ghost()
-                .icon(if expanded {
-                    IconName::PanelRight
-                } else {
-                    IconName::PanelRightOpen
-                })
-                .on_click(cx.listener(|this: &mut DetailPanel, _, _, cx| {
-                    let expanded = this.state.borrow().core.layout.detail_expanded;
-                    deferred(this.shell.clone(), cx, move |shell, cx| {
-                        let result = if expanded {
-                            shell.intent_collapse_detail(cx)
-                        } else {
-                            shell.intent_expand_detail(cx)
-                        };
-                        if let Err(err) = result {
-                            eprintln!("hullo: 切换占满失败（{err}）");
-                        }
-                    });
-                })),
-        );
-        head = head.child(
-            Button::new("hullo-close-detail")
-                .ghost()
-                .icon(IconName::Close)
-                .on_click(cx.listener(|this: &mut DetailPanel, _, _, cx| {
-                    deferred(this.shell.clone(), cx, |shell, cx| {
-                        if let Err(err) = shell.intent_close_detail(cx) {
-                            eprintln!("hullo: 关闭详情失败（{err}）");
-                        }
-                    });
-                })),
-        );
+        let head = PanelHeader::new(title)
+            .icon(icon)
+            .tools(tools)
+            .action(
+                Button::new("hullo-expand-detail")
+                    .ghost()
+                    .icon(if expanded {
+                        IconName::PanelRight
+                    } else {
+                        IconName::PanelRightOpen
+                    })
+                    .on_click(cx.listener(|this: &mut DetailPanel, _, _, cx| {
+                        let expanded = this.state.borrow().core.layout.detail_expanded;
+                        deferred(this.shell.clone(), cx, move |shell, cx| {
+                            let result = if expanded {
+                                shell.intent_collapse_detail(cx)
+                            } else {
+                                shell.intent_expand_detail(cx)
+                            };
+                            if let Err(err) = result {
+                                eprintln!("hullo: 切换占满失败（{err}）");
+                            }
+                        });
+                    }))
+                    .into_any_element(),
+            )
+            .action(
+                Button::new("hullo-close-detail")
+                    .ghost()
+                    .icon(IconName::Close)
+                    .on_click(cx.listener(|this: &mut DetailPanel, _, _, cx| {
+                        deferred(this.shell.clone(), cx, |shell, cx| {
+                            if let Err(err) = shell.intent_close_detail(cx) {
+                                eprintln!("hullo: 关闭详情失败（{err}）");
+                            }
+                        });
+                    }))
+                    .into_any_element(),
+            )
+            .build(cx);
 
         let body: AnyElement = match built {
             Some(view) => view.into_any_element(),
