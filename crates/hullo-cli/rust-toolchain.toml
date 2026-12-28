@@ -1,0 +1,4 @@
+# CLI 只依赖 std，用稳定版即可；仓库根的工具链文件是为 GPUI 服务的 nightly，不适用于这里。
+[toolchain]
+channel = "stable"
+profile = "minimal"
