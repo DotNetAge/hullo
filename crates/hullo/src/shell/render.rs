@@ -69,6 +69,9 @@ impl Render for Shell {
             .sheet
             .stack()
             .to_vec();
+        if std::env::var("HULLO_DEBUG_SHEET").is_ok() && !layers.is_empty() {
+            eprintln!("[hullo] sheet layers: {}", layers.len());
+        }
         let mut due_closing: Vec<(Id, u64)> = Vec::new();
         for entry in layers.iter() {
             let (view, trail) = match self.sheet_views.get(&entry.id) {

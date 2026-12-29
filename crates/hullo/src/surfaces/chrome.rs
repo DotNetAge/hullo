@@ -144,6 +144,8 @@ pub struct SheetEntry {
     pub title: String,
     pub trail: Option<View>,
     pub view: View,
+    /// 是否由壳画标题条。整页形态的设置页自己画标题，就关掉壳的那一条。
+    pub show_header: bool,
 }
 
 impl std::fmt::Debug for SheetEntry {
@@ -159,7 +161,14 @@ impl SheetEntry {
             title: title.into(),
             trail: None,
             view: view.into(),
+            show_header: true,
         }
+    }
+
+    /// 无标题条：层里的内容自己负责标题与关闭入口。
+    pub fn headerless(mut self) -> Self {
+        self.show_header = false;
+        self
     }
 
     pub fn trail(mut self, view: impl Into<View>) -> Self {

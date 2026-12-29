@@ -104,6 +104,10 @@ impl Render for SidebarPanel {
                     id: section.id.clone(),
                     title: section.title.clone(),
                     icon: section.icon,
+                    custom: match &section.body {
+                        crate::surfaces::SectionBody::Custom(view) => Some(view.clone()),
+                        crate::surfaces::SectionBody::Rows(_) => None,
+                    },
                     rows: section
                         .rows()
                         .iter()
@@ -288,7 +292,10 @@ impl Render for SidebarPanel {
                 );
                 // 折叠指示：折叠时必显，展开时只在悬停出现；格子常驻，
                 // 否则悬停瞬间标题可用宽会变、文字会跳。
-                let glyph = if collapsed {
+                let is_custom = section.custom.is_some();
+                let glyph = if is_custom {
+                    None
+                } else if collapsed {
                     Some(IconName::ChevronRight)
                 } else if hovered {
                     Some(IconName::ChevronDown)
@@ -340,6 +347,27 @@ impl Render for SidebarPanel {
                     })),
                 );
             }
+            // 整节自定义：节头照旧，主体交给插件；实体按节 id 复用（每帧重建会丢点击）。
+            if let Some(custom) = &section.custom {
+                let id = section.id.clone();
+                let built = {
+                    let cached = { self.state.borrow().section_views.get(&id).cloned() };
+                    match cached {
+                        Some(built) => built,
+                        None => {
+                            let built = custom.build(window, &mut *cx);
+                            self.state
+                                .borrow_mut()
+                                .section_views
+                                .insert(id.clone(), built.clone());
+                            built
+                        }
+                    }
+                };
+                body = body.child(built);
+                continue;
+            }
+
             let indent = if section.icon.is_some() {
                 px(ui::INDENT_STEP)
             } else {
@@ -512,6 +540,8 @@ struct SectionSnap {
     id: Id,
     title: Option<String>,
     icon: Option<IconName>,
+    /// 整节自定义时的视图工厂；行表优先的契约下它与 `rows` 互斥。
+    custom: Option<crate::view::View>,
     rows: Vec<RowSnap>,
 }
 
@@ -578,7 +608,7 @@ impl Render for ContentPanel {
                 .and_then(|id| state.core.surfaces.content.get(id.as_str()))
                 .and_then(|entry| entry.title.clone())
                 .unwrap_or_default();
-            let tools: Vec<crate::view::View> = active
+            let tools: Vec<(Id, crate::view::View)> = active
                 .as_ref()
                 .map(|id| {
                     state
@@ -588,7 +618,7 @@ impl Render for ContentPanel {
                         .visible_in(ToolbarSurface::Content, Some(id))
                         .into_iter()
                         .filter(|entry| entry.slot == Slot::Trailing)
-                        .map(|entry| entry.view.clone())
+                        .map(|entry| (entry.id.clone(), entry.view.clone()))
                         .collect()
                 })
                 .unwrap_or_default();
@@ -617,10 +647,7 @@ impl Render for ContentPanel {
         let built: Option<AnyView> = active
             .as_ref()
             .and_then(|id| self.state.borrow().content_views.get(id).cloned());
-        let tools: Vec<AnyElement> = tool_views
-            .into_iter()
-            .map(|view| view.build(window, &mut *cx).into_any_element())
-            .collect();
+        let tools: Vec<AnyElement> = cached_tools(&self.state, tool_views, window, &mut *cx);
 
         let head = PanelHeader::new(title).tools(tools).build(cx);
 
@@ -712,14 +739,14 @@ impl Render for DetailPanel {
                 .get(displayed.as_str())
                 .map(|entry| (entry.title.clone(), entry.icon))
                 .unwrap_or_default();
-            let tools: Vec<crate::view::View> = state
+            let tools: Vec<(Id, crate::view::View)> = state
                 .core
                 .surfaces
                 .toolbar
                 .visible_in(ToolbarSurface::Detail, Some(&displayed))
                 .into_iter()
                 .filter(|entry| entry.slot == Slot::Trailing)
-                .map(|entry| entry.view.clone())
+                .map(|entry| (entry.id.clone(), entry.view.clone()))
                 .collect();
             (title, icon, tools)
         };
@@ -748,10 +775,7 @@ impl Render for DetailPanel {
             .detail_views
             .get(&displayed)
             .cloned();
-        let tools: Vec<AnyElement> = tool_views
-            .into_iter()
-            .map(|view| view.build(window, &mut *cx).into_any_element())
-            .collect();
+        let tools: Vec<AnyElement> = cached_tools(&self.state, tool_views, window, &mut *cx);
 
         let expanded = self.state.borrow().core.layout.detail_expanded;
         let head = PanelHeader::new(title)
@@ -809,4 +833,33 @@ impl Render for DetailPanel {
             .child(div().flex_1().min_h_0().child(body))
             .into_any_element()
     }
+}
+
+/// 工具栏视图按条目 id 复用实体。
+///
+/// 头部工具槽每帧都会重新构建元素；如果每帧都 `View::build` 出一个新实体，
+/// 鼠标按下命中的是 A 实体、抬起命中的是 B 实体，点击永远不会成立。
+fn cached_tools(
+    state: &Shared,
+    entries: Vec<(Id, crate::view::View)>,
+    window: &mut Window,
+    cx: &mut gpui_kit::App,
+) -> Vec<AnyElement> {
+    let mut out = Vec::with_capacity(entries.len());
+    for (id, view) in entries {
+        let cached = { state.borrow().toolbar_views.get(&id).cloned() };
+        let built = match cached {
+            Some(built) => built,
+            None => {
+                let built = view.build(window, cx);
+                state
+                    .borrow_mut()
+                    .toolbar_views
+                    .insert(id, built.clone());
+                built
+            }
+        };
+        out.push(built.into_any_element());
+    }
+    out
 }

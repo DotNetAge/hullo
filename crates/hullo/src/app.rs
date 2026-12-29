@@ -19,6 +19,8 @@ pub struct App {
     plugins: Vec<Box<dyn Plugin>>,
     /// 壳创建后才有的意图服务。视图拿这个槽，不必知道壳的实体类型。
     host_slot: HostSlot,
+    /// 产品名：窗口标题用。模板由各家填自己的名，不写死母版的名字。
+    product_name: String,
 }
 
 /// 意图服务的延迟槽。
@@ -34,7 +36,14 @@ impl App {
             services: ServiceContext::new(),
             plugins: Vec::new(),
             host_slot: Rc::new(RefCell::new(None)),
+            product_name: "hullo".into(),
         }
+    }
+
+    /// 声明产品名：窗口标题显示它，不填就是母版自己的名字。
+    pub fn product_name(&mut self, name: impl Into<String>) -> &mut Self {
+        self.product_name = name.into();
+        self
     }
 
     /// 取意图服务的槽。装配期登记视图时把它交给视图。
@@ -136,7 +145,7 @@ pub fn run_with_assets<E: AppEntry, A: AssetSource>(
                 }
             }
 
-            let options = window_options();
+            let options = window_options(&app.product_name);
             gpui_kit::open_window(options, cx, move |window, cx| {
                 cx.new(|cx| crate::shell::Shell::new(app, window, cx))
             })
@@ -146,7 +155,7 @@ pub fn run_with_assets<E: AppEntry, A: AssetSource>(
     Ok(())
 }
 
-fn window_options() -> WindowOptions {
+fn window_options(product_name: &str) -> WindowOptions {
     WindowOptions {
         window_bounds: Some(WindowBounds::Windowed(Bounds {
             origin: point(px(160.), px(120.)),
@@ -155,7 +164,7 @@ fn window_options() -> WindowOptions {
         // 整窗开模糊：侧栏画半透明色、内容与详情画实色，于是只有侧栏透出毛玻璃。
         window_background: gpui_kit::WindowBackgroundAppearance::Blurred,
         titlebar: Some(gpui_kit::TitlebarOptions {
-            title: Some("hullo".into()),
+            title: Some(product_name.to_string().into()),
             // 隐藏系统标题栏，只保留交通灯；位置按壳的 48 拖动带对齐。
             appears_transparent: true,
             traffic_light_position: Some(Point::new(px(16.), px(18.))),

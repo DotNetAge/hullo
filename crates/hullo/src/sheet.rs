@@ -91,11 +91,11 @@ pub(crate) fn sheet_layer(
                 ),
         );
 
-    let mut layer = v_flex()
-        .size_full()
-        .bg(bg)
-        .child(header)
-        .child(div().flex_1().min_h_0().child(view));
+    let mut layer = v_flex().size_full().bg(bg);
+    if entry.show_header {
+        layer = layer.child(header);
+    }
+    layer = layer.child(div().flex_1().min_h_0().child(view));
     if let Some(trail) = trail {
         layer = layer.child(
             div()

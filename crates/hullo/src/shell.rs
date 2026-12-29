@@ -28,6 +28,11 @@ pub(crate) struct UiState {
     pub core: ShellCore,
     pub detail_views: HashMap<Id, AnyView>,
     pub content_views: HashMap<Id, AnyView>,
+    /// 工具栏条目视图按 id 复用：条目自身的状态（选中态等）必须跨帧稳定，
+    /// 每帧重建新实体则按钮永远停在初值。
+    pub toolbar_views: HashMap<Id, AnyView>,
+    /// 侧栏自定义节视图按 id 复用，理由同上。
+    pub section_views: HashMap<Id, AnyView>,
 }
 
 pub(crate) type Shared = Rc<RefCell<UiState>>;
@@ -66,6 +71,8 @@ impl Shell {
             core,
             detail_views: HashMap::new(),
             content_views: HashMap::new(),
+            toolbar_views: HashMap::new(),
+            section_views: HashMap::new(),
         }));
 
         let weak = cx.entity().downgrade();
