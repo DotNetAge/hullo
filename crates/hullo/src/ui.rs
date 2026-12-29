@@ -41,6 +41,8 @@ pub const SIDEBAR_PAD_X: f32 = 12.;
 pub const ROW_PAD_X: f32 = 10.;
 /// 侧栏内容区的上内边距。
 pub const SIDEBAR_PAD_TOP: f32 = 2.;
+/// 侧栏底部席位（`SidebarRegistry::footer` / `footer_with`）的上下内边距。
+pub const SIDEBAR_PAD_BOTTOM: f32 = 12.;
 /// 分组标题上方的留白。
 pub const SECTION_TITLE_TOP: f32 = 24.;
 /// 分组标题下方的留白。

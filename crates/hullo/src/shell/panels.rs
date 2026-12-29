@@ -93,7 +93,7 @@ impl Render for SidebarPanel {
         let accent = cx.theme().sidebar_accent;
         let primary = cx.theme().primary;
 
-        let (selected, product, subtitle, sections, compact, host_content) = {
+        let (selected, product, subtitle, sections, compact, host_content, footer, footer_content) = {
             let state = self.state.borrow();
             let sidebar = &state.core.surfaces.sidebar;
             let selected = sidebar.selected().cloned();
@@ -122,7 +122,18 @@ impl Render for SidebarPanel {
             let subtitle = sidebar.subtitle.clone();
             let compact = state.core.layout.sidebar_compact;
             let host_content = sidebar.content.clone();
-            (selected, product, subtitle, sections, compact, host_content)
+            let footer = sidebar.footer.clone();
+            let footer_content = sidebar.footer_content.clone();
+            (
+                selected,
+                product,
+                subtitle,
+                sections,
+                compact,
+                host_content,
+                footer,
+                footer_content,
+            )
         };
 
         // 整栏交给宿主时：区域（底色、玻璃、分隔线、顶行、标题块）归壳，
@@ -448,15 +459,41 @@ impl Render for SidebarPanel {
 
         // 侧栏底色半透明：底下是窗口级的背景模糊，于是得到 macOS 的毛玻璃观感。
         // 内容与详情画实色，毛玻璃只出现在侧栏。
-        v_flex()
+        let mut column = v_flex()
             .size_full()
             .bg(bg.opacity(ui::SIDEBAR_GLASS_ALPHA))
             .border_r(px(ui::DIVIDER))
             .border_color(border)
             .child(top)
             .child(title_block)
-            .child(body)
-            .into_any_element()
+            .child(body);
+
+        // 底部固定席位：不随滚动，靠上分隔线与滚动的行区分。收起成 rail 时留同侧内边距，
+        // 让里面的按钮跟行一样居中收窄。
+        let footer: Option<AnyElement> = match (footer_content, footer) {
+            (Some(content), _) => {
+                let region = crate::surfaces::SidebarRegion {
+                    compact,
+                    selected: selected.clone(),
+                };
+                Some(content.build(&region, window, cx).into_any_element())
+            }
+            (None, Some(view)) => Some(view.build(window, cx).into_any_element()),
+            (None, None) => None,
+        };
+        if let Some(footer) = footer {
+            column = column.child(
+                div()
+                    .flex_shrink_0()
+                    .border_t(px(ui::DIVIDER))
+                    .border_color(border)
+                    .px(px(ui::SIDEBAR_PAD_X))
+                    .py(px(ui::SIDEBAR_PAD_BOTTOM))
+                    .child(footer),
+            );
+        }
+
+        column.into_any_element()
     }
 }
 

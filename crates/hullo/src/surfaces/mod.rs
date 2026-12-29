@@ -12,7 +12,8 @@ pub use content::{ContentEntry, ContentRegistry};
 pub use detail::{DetailDeck, DetailEntry, DetailRegistry, WidthMode};
 pub use settings::{PrefPage, PrefRow, SettingsRegistry};
 pub use sidebar::{
-    Badge, Row, RowKind, Section, SectionBody, SidebarContent, SidebarRegion, SidebarRegistry,
+    Badge, Row, RowKind, Section, SectionBody, SidebarContent, SidebarFooterContent, SidebarRegion,
+    SidebarRegistry,
 };
 
 use crate::id::Id;

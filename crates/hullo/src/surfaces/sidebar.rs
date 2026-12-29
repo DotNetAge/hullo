@@ -205,11 +205,44 @@ impl SidebarContent {
     }
 }
 
+/// 宿主的脚底内容工厂：与 [`SidebarContent`] 同一形状，每帧按当前壳态重建。
+///
+/// 脚底里的入口（设置、账户这类）展开时带文字，收起成 rail 时只剩图标——
+/// 但它得先知道自己在哪一档，所以走工厂而不是固定实体。
+#[derive(Clone)]
+pub struct SidebarFooterContent(std::rc::Rc<dyn Fn(&SidebarRegion, &mut gpui_kit::Window, &mut gpui_kit::App) -> gpui_kit::AnyView + 'static>);
+
+impl std::fmt::Debug for SidebarFooterContent {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("SidebarFooterContent(..)")
+    }
+}
+
+impl SidebarFooterContent {
+    pub fn new(
+        f: impl Fn(&SidebarRegion, &mut gpui_kit::Window, &mut gpui_kit::App) -> gpui_kit::AnyView
+        + 'static,
+    ) -> Self {
+        SidebarFooterContent(std::rc::Rc::new(f))
+    }
+
+    pub(crate) fn build(
+        &self,
+        region: &SidebarRegion,
+        window: &mut gpui_kit::Window,
+        cx: &mut gpui_kit::App,
+    ) -> gpui_kit::AnyView {
+        (self.0)(region, window, cx)
+    }
+}
+
 /// 侧栏注册表。顶行之下是产品标题块，再往下是若干节，脚底另有一个席位。
 #[derive(Default, Debug)]
 pub struct SidebarRegistry {
     pub header: Option<View>,
     pub footer: Option<View>,
+    /// 收起成 rail 也要变形的脚底内容；设了它，`footer` 让位。
+    pub footer_content: Option<SidebarFooterContent>,
     /// 整栏自定义内容。设了它，标题块、节与脚底全部让位——区域归壳，内容归宿主。
     pub content: Option<SidebarContent>,
     /// 侧栏标题块的主标题；留空则整块不渲染。
@@ -258,6 +291,18 @@ impl SidebarRegistry {
 
     pub fn footer(&mut self, view: impl Into<View>) -> &mut Self {
         self.footer = Some(view.into());
+        self
+    }
+
+    /// 脚底内容交给工厂：每帧拿当前的 `compact` / `selected` 自己决定形态。
+    ///
+    /// 与 `footer` 二选一，工厂优先。
+    pub fn footer_with(
+        &mut self,
+        f: impl Fn(&SidebarRegion, &mut gpui_kit::Window, &mut gpui_kit::App) -> gpui_kit::AnyView
+        + 'static,
+    ) -> &mut Self {
+        self.footer_content = Some(SidebarFooterContent::new(f));
         self
     }
 

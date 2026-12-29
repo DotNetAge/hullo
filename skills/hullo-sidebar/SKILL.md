@@ -43,6 +43,19 @@ app.sidebar().header(view);  // 顶行固定席位，不随滚动
 app.sidebar().footer(view);  // 底部固定席位，不随滚动
 ```
 
+### 脚底随折叠变形用 `footer_with`
+
+`footer(view)` 交出的是一个固定实体，它看不见侧栏此刻是展开还是 rail。脚底入口若要在 rail 档只剩图标（设置、账户这类入口的常态需求），改用工厂：
+
+```rust
+app.sidebar().footer_with(|region, window, cx| {
+    // region.compact 为真即 rail 档；region.selected 是当前选中行
+    cx.new(|_| MyFooter { compact: region.compact }).into()
+});
+```
+
+工厂每帧按当前壳态重建，与整栏 `content` 同一套形状；两者同时声明时 `footer_with` 优先。rail 档里壳已给脚底加了 `SIDEBAR_PAD_X`，行内自己 `justify_center()` 即可与上面图标列对齐。
+
 - `section()` 返回 `&mut Section`，`row()` / `custom()` 返回 `&mut Self`，链式写不出错；`title()` / `subtitle()` / `header()` / `footer()` 在注册表上一层。
 - `Section`：`id` 唯一、`title`（不给就不画节头）、`icon`（rail 态的节替身）、`order` 升序（同值保持声明顺序）、`body`。
 - `Row`：`id`、`label`、`icon`（rail 态唯一可见内容）、`badge`（`Badge::Count(n)` / `Badge::Dot`，存在时压过 `trailing`）、`trailing`、`kind`（`Nav` / `Action`）、`on_click`。
