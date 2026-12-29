@@ -86,6 +86,7 @@ impl Shell {
         skin.set_toggle_button_visible(false, &mut *cx);
 
         let (span, content_span, detail_span) = slots(&state.borrow().core);
+        let shown = state.borrow().core.displayed_detail().is_some();
         let layout = center_layout(
             &sidebar,
             &content,
@@ -93,6 +94,7 @@ impl Shell {
             span,
             content_span,
             detail_span,
+            shown,
             cx,
         );
         dock.update(cx, |area, cx| {
@@ -132,7 +134,49 @@ impl Shell {
         &self.services
     }
 
+    /// 把当前宽度档落到中心布局上，并当场画一帧。
+    ///
+    /// 这套帧协商是 demand-driven 的：意图回调里改完状态后只标脏，
+    /// 若没有输入事件把帧唤起来，窗口就停在旧画面（"点了没反应"的真实成因）。
+    /// 因此重排在下一个 tick 里做，做完直接 `draw` 一帧把结果落到屏幕上。
+    pub(super) fn reflow_now(&self, cx: &mut gpui_kit::App) {
+        let Some(handle) = cx.windows().into_iter().next() else {
+            return;
+        };
+        let dock = self.dock.clone();
+        let (sidebar, content, detail) = (
+            self.sidebar.clone(),
+            self.content.clone(),
+            self.detail.clone(),
+        );
+        let state = self.state.clone();
+        cx.spawn(async move |cx| {
+            cx.background_executor()
+                .timer(std::time::Duration::from_millis(16))
+                .await;
+            let _ = cx.update_window(handle, |view, window, cx| {
+                let (s, c, d) = slots(&state.borrow().core);
+                let shown = state.borrow().core.displayed_detail().is_some();
+                eprintln!("[hullo] reflow apply s={s} c={c} d={d} shown={shown}");
+                let layout = center_layout(&sidebar, &content, &detail, s, c, d, shown, cx);
+                dock.update(cx, |area, cx| area.set_center(layout, window, cx));
+                // 根视图必须重建成新的元素树，否则这次 draw 画的还是旧的布局。
+                cx.notify(view.entity_id());
+                // 只 refresh 不会唤醒平台帧源；插一帧回调把平台向下一次 vsync 排队，
+                // 主循环才会真跑一帧 draw+present（window.draw 只建 scene，不提交）。
+                window.refresh();
+                window.on_next_frame(|_, _| {});
+            });
+        })
+        .detach();
+    }
+
     fn notify_all(&self, cx: &mut Context<Self>) {
+        // 壳自己也得重绘：宽度档（详情显隐、占满）的落地在 Shell::render 里，
+        // 只通知三个栏会让"关掉详情"变成只改状态、布局一动不动。
+        eprintln!("[hullo] notify_all");
+        cx.notify();
+        self.dock.update(cx, |_, cx| cx.notify());
         self.sidebar.update(cx, |_, cx| cx.notify());
         self.content.update(cx, |_, cx| cx.notify());
         self.detail.update(cx, |_, cx| cx.notify());
@@ -141,6 +185,9 @@ impl Shell {
     fn settle(&mut self, outcome: IntentOutcome, cx: &mut Context<Self>) {
         if outcome.changed {
             self.notify_all(cx);
+            // 任何一次意图落地都当拍重排一次：不能把布局交给 render 的差异检测，
+            // 这一帧没走到壳的 render，详情开关就只是改了状态。
+            self.reflow_now(cx);
         }
     }
 }

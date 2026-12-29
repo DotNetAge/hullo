@@ -5,7 +5,6 @@ use crate::sheet::{SheetAnim, sheet_layer};
 use crate::state::ShellCore;
 use crate::surfaces::chrome::SheetEntry;
 use crate::surfaces::detail::WidthMode;
-use crate::ui;
 use gpui_kit::component::dock::{DockLayout, panel_handle};
 use gpui_kit::*;
 use std::time::Instant;
@@ -15,6 +14,8 @@ impl Shell {
     /// 详情占满主体时它吃掉内容栏那一整片，恢复时交还。
     fn rebuild_center(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let (span, content_span, detail_span) = slots(&self.state.borrow().core);
+        eprintln!("[hullo] rebuild_center span={span} content={content_span} detail={detail_span}");
+        let shown = self.state.borrow().core.displayed_detail().is_some();
         let layout = center_layout(
             &self.sidebar,
             &self.content,
@@ -22,6 +23,7 @@ impl Shell {
             span,
             content_span,
             detail_span,
+            shown,
             cx,
         );
         self.applied_sidebar_span = span;
@@ -45,6 +47,13 @@ impl Render for Shell {
             }
             slots(&st.core)
         };
+        eprintln!(
+            "[hullo] render shown={} spans now=({span},{content_span},{detail_span}) applied=({},{},{})",
+            self.state.borrow().core.displayed_detail().is_some(),
+            self.applied_sidebar_span,
+            self.applied_content_span,
+            self.applied_detail_span
+        );
         if (span - self.applied_sidebar_span).abs() > 0.5
             || (content_span - self.applied_content_span).abs() > 0.5
             || (detail_span - self.applied_detail_span).abs() > 0.5
@@ -134,7 +143,8 @@ pub(super) fn slots(core: &ShellCore) -> (f32, f32, f32) {
         };
         layout.resolve_detail_width(mode)
     } else {
-        ui::DETAIL_WIDTH
+        // 未显示时这一槽不占宽：用 0 参与比较，关闭/打开才能被 render 判到变化。
+        0.0
     };
     // 三个槽都给显式宽：Dock 只对最后一个可见槽留伸缩，
     // 前面不收口的槽会把"指定宽"当 flex-basis 再抢一份剩余。
@@ -148,6 +158,9 @@ pub(super) fn slots(core: &ShellCore) -> (f32, f32, f32) {
 }
 
 /// 母版的中心布局：侧栏给固定宽、内容吃剩余、详情给固定宽。
+///
+/// 详情没显示时它整格都不进布局——"关掉详情"是这一格消失，不是把它压成零宽
+/// 还留在布局里（留着就永远占着一块，点了关也看不出变化）。
 pub(super) fn center_layout(
     sidebar: &Entity<SidebarPanel>,
     content: &Entity<ContentPanel>,
@@ -155,9 +168,10 @@ pub(super) fn center_layout(
     sidebar_span: f32,
     content_span: f32,
     detail_span: f32,
+    shown: bool,
     cx: &App,
 ) -> DockLayout {
-    DockLayout::h_split()
+    let layout = DockLayout::h_split()
         .child(
             DockLayout::tabs().panel_view(panel_handle(sidebar.clone()), cx),
             Some(px(sidebar_span)),
@@ -165,9 +179,13 @@ pub(super) fn center_layout(
         .child(
             DockLayout::tabs().panel_view(panel_handle(content.clone()), cx),
             Some(px(content_span)),
-        )
-        .child(
+        );
+    if shown {
+        layout.child(
             DockLayout::tabs().panel_view(panel_handle(detail.clone()), cx),
             Some(px(detail_span)),
         )
+    } else {
+        layout
+    }
 }

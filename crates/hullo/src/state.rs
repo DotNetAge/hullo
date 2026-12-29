@@ -131,6 +131,7 @@ impl ShellCore {
         if self.surfaces.detail.get(id.as_str()).is_none() {
             return Err(ShellError::NotFound(id));
         }
+        eprintln!("[hullo] core.open_detail called for {:?} (backtrace below)", id);
         let evicted = self.surfaces.detail.deck.open(id);
         Ok(IntentOutcome {
             changed: true,

@@ -17,7 +17,10 @@ impl Shell {
     }
 
     pub(super) fn intent_close_detail(&mut self, cx: &mut Context<Self>) -> Result<(), ShellError> {
+        let before = self.state.borrow().core.displayed_detail().cloned();
         let outcome = self.state.borrow_mut().core.close_detail();
+        let after = self.state.borrow().core.displayed_detail().cloned();
+        eprintln!("[hullo] close_detail before={before:?} after={after:?} changed={}", outcome.changed);
         self.settle(outcome, cx);
         Ok(())
     }

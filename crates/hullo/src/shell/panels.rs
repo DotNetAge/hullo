@@ -598,6 +598,7 @@ impl DockPanel for ContentPanel {
 
 impl Render for ContentPanel {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        eprintln!("[hullo] content render");
         let muted = cx.theme().muted_foreground;
 
         let (active, title, tool_views) = {
@@ -723,6 +724,7 @@ impl DockPanel for DetailPanel {
 
 impl Render for DetailPanel {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        eprintln!("[hullo] detail render");
         let border = cx.theme().border;
         let bg = cx.theme().background;
 
@@ -852,10 +854,7 @@ fn cached_tools(
             Some(built) => built,
             None => {
                 let built = view.build(window, cx);
-                state
-                    .borrow_mut()
-                    .toolbar_views
-                    .insert(id, built.clone());
+                state.borrow_mut().toolbar_views.insert(id, built.clone());
                 built
             }
         };
