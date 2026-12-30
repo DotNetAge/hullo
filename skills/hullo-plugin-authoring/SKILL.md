@@ -1,9 +1,9 @@
 ---
 name: hullo-plugin-authoring
-description: 从零写一个 hullo 插件：选面、写 declare、建视图、接意图、装配自测。当要「给 hullo 应用加一个功能、写一个 hullo 插件、插件怎么声明侧栏和内容、插件怎么拿到壳、插件写完不显示」时使用；提到 hullo 插件、Plugin trait、declare、install 时主动使用。
+description: 从零写一个 hullo 插件：选面、写 declare、建视图、接意图、用事件总线做插件间通报、装配自测。当要「给 hullo 应用加一个功能、写一个 hullo 插件、插件怎么声明侧栏和内容、插件怎么拿到壳、插件写完不显示」时使用；提到 hullo 插件、Plugin trait、declare、install 时主动使用。
 metadata:
   name_zh: hullo 插件编写
-  version: 1.0.0
+  version: 1.1.0
   author: Ray
 ---
 
@@ -155,7 +155,42 @@ impl Render for NotesView {
 - 视图状态放在实体里；不要往注册表里塞可变状态，注册表是装配期的。
 - 需要订阅别人的实体用 `cx.subscribe` / `observe`；壳不对外发「内容已切换」事件，跟随切换只能在自己发 `activate_content` 的地方同步更新。
 
-## S5 装配与自测
+## S5 插件间通报：事件总线
+
+能力取用走服务（`services().provide/require`，同步请求-应答）；「这件事发生了，谁在意谁处理」走事件总线，发布方不认识接收方，多一个关心者只多一个订阅。
+
+事件就是任意 `'static` 类型，类型本身就是契约，不需要注册名字、不需要 `Send + Sync`（在界面线程上发布与处理）：
+
+```rust
+// 事件体：谁都能定义，定义方不需要知道谁在听
+pub struct OpenInExplorer { pub path: PathBuf }
+
+// 接收方：mount 里订阅，处理函数拿 &mut gpui::App
+let events = app.events();
+let sub = events.subscribe::<OpenInExplorer>(|event, cx| {
+    // 这里可以 entity.update(cx, ..) 触发重绘，也可以再 emit 别的事件
+    let _ = &event.path;
+});
+
+// 发布方：任何拿到 Rc<Events> 的地方
+let handled = app.events().emit(&OpenInExplorer::new(path), cx);
+```
+
+- 取总线只有一条路：`app.events()`（`App::new` 登记的第一个服务，`declare` 阶段就能订阅）。
+- 发布是同步分派，返回处理者个数；没人订阅时返回 0，事件被丢掉，**不是错误**。
+- 要「迟到的订阅也能收到」，接收方自己留待办槽（例：先把待打开的文件存一份，视图建好后取走），不要指望总线缓存。
+- 诊断用 `events.subscriber_count::<E>()`；发布方还可以用 `events.has_subscribers::<E>()` 决定要不要准备事件体。
+- 发布时先拷贝订阅者名单再逐个调用，所以处理函数里再发布、再订阅都不会撞借用。
+
+### 凭据即寿命（最容易静默失效的一条）
+
+`Subscription` 一 Drop 就退订，**订阅必须挂在寿命等于壳的对象上**：
+
+- 常驻订阅 → 塞进一个空壳服务：`app.services().provide(Rc::new(Bridge { _subscription: sub }))`。
+- 视图级订阅 → 放进视图实体字段（`view._sub = Some(events.subscribe::<E>(...))`），视图活着就有效。
+- **不要存在插件结构体字段里**：插件实例在壳创建（`App::into_parts`）时被丢弃，订阅随之退订，此后 `emit` 恒返 0，且没有任何报错。
+
+## S6 装配与自测
 
 ```bash
 cargo check -p <宿主 crate>
@@ -175,6 +210,7 @@ cargo run -p <宿主 crate>
 6. 自绘前先过 `hullo-shell-integration` 的「自绘前先查 gpui-kit」表。
 7. `declare` 里没有 I/O、没有建实体。
 8. 插件能单独删掉（只删模块 + 一行 install）而不破坏编译。
+9. 订阅凭据挂在服务或视图实体上，不在插件结构体字段里；验收看 `emit` 返回值不再为 0。
 
 ## 纪律边界
 
@@ -191,3 +227,5 @@ cargo run -p <宿主 crate>
 - 现象：视图里点击无反应。原因：回调没走 `cx.listener`，或元素没有可点区域。动作：用 `cx.listener` 并给元素 `on_click`。
 - 现象：`mount` 里 `shell_host()` 是 `None`。原因：壳尚未构造。动作：改用 `declare` 里取的 `HostSlot`。
 - 现象：图标位置空白。原因：资产源不含该图标。动作：宿主改用 `AllAssets` 或自建 `icon_assets!`。
+- 现象：`mount` 里订阅成功（`subscriber_count` 为 1），几百毫秒后 `emit` 返回 0，事件像没发出去。原因：凭据存在插件结构体字段里，插件实例随壳创建被丢弃。动作：凭据交给常驻服务（`provide(Rc::new(Bridge { _subscription }))`）或视图实体。
+- 现象：接收方比发布方晚出现，早期事件全丢。原因：没有订阅者时事件被丢弃。动作：接收方留待办槽，视图建好后取走。

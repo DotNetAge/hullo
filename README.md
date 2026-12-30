@@ -187,6 +187,31 @@ host.toggle_sidebar_compact(cx)?; // collapse or expand the sidebar
 
 This is the framework's only mediator: views never mutate layout directly, and modules never hold references to each other. Shared objects between plugins go through the service registry (looked up by type, `provide` / `require`).
 
+## Events
+
+The service registry answers "I need a capability, hand it to me". The event bus answers the other half: "this happened — whoever cares handles it". The publisher does not know who listens, one more interested plugin means one more subscription, and the publishing code does not change.
+
+An event is any `'static` type; the type is the contract:
+
+```rust
+pub struct OpenInExplorer { pub path: PathBuf }          // the definition knows nothing about listeners
+
+let sub = app.events().subscribe::<OpenInExplorer>(|event, cx| {
+    // handlers get &mut gpui::App: call entity.update(cx, ..) to repaint, or emit further events
+});
+
+let handled = app.events().emit(&OpenInExplorer::new(path), cx);   // synchronous, returns the number of handlers
+```
+
+Four rules:
+
+- **Dispatch by type.** Subscribe and emit through the same `TypeId`, so a subscriber only receives the types it declared. Events carry no `Send + Sync` bound; they are published and handled on the UI thread.
+- **Synchronous and re-entrant.** The subscriber list is copied before the handlers run, so emitting or subscribing from inside a handler never trips the borrow checker.
+- **The subscription handle is the lifetime.** Dropping a `Subscription` unsubscribes. Keep it on something that lives as long as the shell — a resident subscription goes into a registered service, a view-level one into the view entity's field. Keeping it in a plugin struct field fails silently: the plugin instance is dropped when the shell is created, `emit` returns 0 from then on, and nothing reports an error.
+- **Nobody may be listening.** With no subscribers the event is discarded (returns 0, not an error). If late subscribers must still see it, the receiver keeps its own pending slot — the bus does not buffer.
+
+Use `subscriber_count::<T>()` for diagnostics, and `has_subscribers::<T>()` when the publisher only wants to build an event somebody will read.
+
 ## Surfaces
 
 Beyond the three panes, the framework provides four optional layers plus a settings page:
