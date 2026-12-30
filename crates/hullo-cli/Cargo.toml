@@ -6,6 +6,20 @@ license = "MIT"
 description = "hullo 项目脚手架：一条命令立起宿主工程、军规与技能"
 repository = "https://github.com/DotNetAge/hullo"
 readme = "README.md"
+# crates.io 的包只带 crate 目录内的文件；skills/ 是发布前从仓库根复制来的（不入库），
+# 用 include 白名单明确带上，避免被 git 的忽略规则漏掉。
+include = [
+    "/src/**",
+    "/template/**",
+    "/skills/**",
+    "/scripts/**",
+    "/Formula/**",
+    "/install.sh",
+    "/build.rs",
+    "/Cargo.toml",
+    "/README.md",
+    "/rust-toolchain.toml",
+]
 
 # 独立 workspace：只依赖 std，不碰 gpui，可在 Linux 与 macOS 上单独构建、安装、发布二进制。
 [workspace]
