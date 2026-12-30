@@ -95,14 +95,17 @@ impl PlatformRecognizer {
         }
     }
 
-    /// The recognizer, if it can recognize on the device.
-    fn on_device(&self) -> Option<&Retained<SFSpeechRecognizer>> {
+    /// The recognizer, if the framework reports it usable right now.
+    ///
+    /// 不要求 on-device：缺本地语音资产的语言（例如没有装配 Assistant asset 的
+    /// zh-CN）`supportsOnDeviceRecognition()` 恒为 false，按它过滤会把整台机器
+    /// 上的中文听写判成不可用——按钮永远 disabled、点了没反应。这里只认框架的
+    /// `isAvailable()`，有本地资产就走本地，没有就由系统决定走服务端。
+    fn usable(&self) -> Option<&Retained<SFSpeechRecognizer>> {
         self.recognizer
             .as_ref()
             // SAFETY: plain property reads on a valid recognizer.
-            .filter(|recognizer| unsafe {
-                recognizer.isAvailable() && recognizer.supportsOnDeviceRecognition()
-            })
+            .filter(|recognizer| unsafe { recognizer.isAvailable() })
     }
 }
 
@@ -117,7 +120,7 @@ impl SpeechRecognizer for PlatformRecognizer {
         {
             return available;
         }
-        let available = self.on_device().is_some() && !is_speech_denied(speech_authorization());
+        let available = self.usable().is_some() && !is_speech_denied(speech_authorization());
         self.available.set(Some((available, Instant::now())));
         available
     }
@@ -127,7 +130,7 @@ impl SpeechRecognizer for PlatformRecognizer {
         sink: SpeechSink,
         cx: &mut App,
     ) -> Result<Box<dyn RecognitionSession>, SpeechError> {
-        let recognizer = self.on_device().ok_or(SpeechError::Unsupported)?.clone();
+        let recognizer = self.usable().ok_or(SpeechError::Unsupported)?.clone();
         let authorization = speech_authorization();
         if is_speech_denied(authorization) {
             return Err(SpeechError::PermissionDenied);
