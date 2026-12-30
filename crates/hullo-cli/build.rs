@@ -1,4 +1,8 @@
-//! 把仓库内 skills/ 编进二进制，让技能只有一份源。
+//! 把 skills/ 编进二进制，让技能只有一份源。
+//!
+//! 仓库内以根目录 `skills/` 为唯一源；发布到 crates.io 时包只能带本目录下的文件，
+//! 所以发布前由 `scripts/prepare-package.sh` 把它复制成本目录的 `skills/`（不入库），
+//! 这里优先用本地副本，没有才回退到仓库根的源。
 
 use std::env;
 use std::fs;
@@ -6,7 +10,8 @@ use std::path::{Path, PathBuf};
 
 fn main() {
     let manifest = PathBuf::from(env::var("CARGO_MANIFEST_DIR").expect("Cargo 会提供清单目录"));
-    let root = manifest.join("../../skills");
+    let local = manifest.join("skills");
+    let root = if local.is_dir() { local } else { manifest.join("../../skills") };
     println!("cargo:rerun-if-changed={}", root.display());
 
     let mut entries = Vec::new();
