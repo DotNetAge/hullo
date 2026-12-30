@@ -1,6 +1,6 @@
 [package]
 name = "hullo-cli"
-version = "0.1.3"
+version = "0.1.4"
 edition = "2024"
 license = "MIT"
 description = "hullo 项目脚手架：一条命令立起宿主工程、军规与技能"
