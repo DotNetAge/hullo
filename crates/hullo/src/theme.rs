@@ -4,6 +4,12 @@ use gpui_kit::component::theme::{Theme, ThemeMode, ThemeRegistry};
 /// hullo 的主题定义：亮暗两套，颜色语义与组件层的点分键一一对应。
 const HULLO_THEME: &str = include_str!("../themes/hullo.json");
 
+/// 正文字族：macOS 的系统界面字体（gpui 的 `.SystemUIFont`），不钉具体字脸。
+///
+/// 钉 `SF Pro Text` 会让拉丁与数字走另一套字脸，和系统原生界面差一档；
+/// 与基础字重 LIGHT 配对，才是 macOS 原生界面那副观感。
+const SANS_FAMILY: &str = ".SystemUIFont";
+
 const LIGHT_NAME: &str = "Hullo Light";
 const DARK_NAME: &str = "Hullo Dark";
 
@@ -29,6 +35,8 @@ pub fn install(cx: &mut App) {
         if let Some(dark) = dark {
             theme.dark_theme = dark;
         }
+        // 字族与字重成对定：macOS 系统界面字体 + LIGHT。
+        theme.font_family = SANS_FAMILY.into();
         // 圆角与窗口圆角按壳的母版定，控件沿用同一套。
         theme.radius = gpui_kit::px(8.);
         theme.radius_lg = gpui_kit::px(12.);

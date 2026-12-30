@@ -29,10 +29,9 @@ pub(crate) struct SidebarPanel {
     rail_hover: bool,
     /// 已折叠分组的 id 集合；点击节头切换，只影响行的显隐。
     collapsed_sections: HashSet<Id>,
-    /// 每种分组的折叠动画代次：每次切换换代，动画元素 id 换代才重放，不换代则跨帧稳定。
-    section_epochs: HashMap<Id, u64>,
-    /// 动画代次计数器：打开与收起共用一条单调轴，保证代次永不复用。
-    anim_epoch: u64,
+    /// 正在收放的分组：起点高度、目标高度、起始时刻。渲染时按经过时间插值，
+    /// 并主动要下一帧——`with_animation` 挂在这棵每帧重建的树上只会一直停在第 0 帧。
+    section_fx: HashMap<Id, SectionFx>,
     /// 鼠标停在哪个节头上；展开态的折叠箭头只在悬停时出现，靠它决定画不画。
     hovered_section: Option<Id>,
     /// 每种分组上一次切换的时刻，用来挡掉动画未走完的重入点击。
@@ -46,12 +45,53 @@ impl SidebarPanel {
             shell,
             rail_hover: false,
             collapsed_sections: HashSet::new(),
-            section_epochs: HashMap::new(),
-            anim_epoch: 0,
+            section_fx: HashMap::new(),
             hovered_section: None,
             section_toggled_at: HashMap::new(),
             focus: cx.focus_handle(),
         }
+    }
+}
+
+/// 一段分组收放动画的账：从多高走到多高、什么时候开始的。
+struct SectionFx {
+    from: f32,
+    to: f32,
+    start: std::time::Instant,
+}
+
+impl SectionFx {
+    fn progress(&self) -> f32 {
+        (self.start.elapsed().as_secs_f32() / ui::SECTION_ANIM.as_secs_f32()).clamp(0., 1.)
+    }
+
+    /// 此刻应该画多高。
+    fn current(&self) -> f32 {
+        self.from + (self.to - self.from) * ui::ease_out_quad(self.progress())
+    }
+}
+
+impl SidebarPanel {
+    /// 这一节此刻的正文高度：没在收放就是终值，在收放就按经过时间给插值并要下一帧。
+    fn section_height(
+        &mut self,
+        id: &Id,
+        collapsed: bool,
+        full: f32,
+        compact: bool,
+        window: &mut Window,
+    ) -> f32 {
+        let target = if compact || collapsed { 0. } else { full };
+        let Some(fx) = self.section_fx.get(id) else {
+            return target;
+        };
+        if fx.progress() >= 1. {
+            let end = fx.to;
+            self.section_fx.remove(id);
+            return end;
+        }
+        window.request_animation_frame();
+        fx.current()
     }
 }
 
@@ -244,7 +284,13 @@ impl Render for SidebarPanel {
             };
             body = body.child(content.build(&region, window, cx));
         } else {
+        // 上一节是否收起：收起后它只占一行标题，下一节按展开留白接上去就是一片空档。
+        let mut prev_collapsed = false;
         for section in sections {
+            // 这一节的正文满高：行表按行高算，自定义正文高度由内容决定（收放不做插值）。
+            let full = section.rows.len() as f32 * ui::ROW_HEIGHT;
+            let section_collapsed = !compact && self.collapsed_sections.contains(&section.id);
+            let prev_was_collapsed = std::mem::replace(&mut prev_collapsed, section_collapsed);
             // 折叠只影响行显隐：节头始终可见（点它展开），轨模式无节头也无折叠。
             // 两种密度用同一个节头：带图标的是「图标 + 标题行」，不带的是一行小字标签。
             // 两者都可折叠；点它只切本组显隐，不导航、不改选中项。
@@ -252,14 +298,25 @@ impl Render for SidebarPanel {
                 let section_id = section.id.clone();
                 let hover_id = section_id.clone();
                 let click_id = section_id.clone();
-                let collapsed = self.collapsed_sections.contains(&section.id);
+                let click_full = full;
+                let collapsed = section_collapsed;
                 let hovered = self.hovered_section.as_ref() == Some(&section.id);
                 let mut head = h_flex()
                     .id(format!("hullo-section-{}", section.id))
                     .cursor_pointer()
                     .mx(px(ui::SIDEBAR_PAD_X))
-                    .mt(px(ui::SECTION_TITLE_TOP))
-                    .mb(px(ui::SECTION_TITLE_BOTTOM))
+                    // 本组收起或上一组收起时都只剩标题相接，留白收一档；
+                    // 两边都展开才用常规留白，分组之间才有呼吸。
+                    .mt(px(if collapsed || prev_was_collapsed {
+                        ui::SECTION_TITLE_TOP_COLLAPSED
+                    } else {
+                        ui::SECTION_TITLE_TOP
+                    }))
+                    .mb(px(if collapsed {
+                        0.
+                    } else {
+                        ui::SECTION_TITLE_BOTTOM
+                    }))
                     .px(px(ui::ROW_PAD_X))
                     .gap(px(ui::ICON_GAP))
                     .items_center();
@@ -292,10 +349,7 @@ impl Render for SidebarPanel {
                 );
                 // 折叠指示：折叠时必显，展开时只在悬停出现；格子常驻，
                 // 否则悬停瞬间标题可用宽会变、文字会跳。
-                let is_custom = section.custom.is_some();
-                let glyph = if is_custom {
-                    None
-                } else if collapsed {
+                let glyph = if collapsed {
                     Some(IconName::ChevronRight)
                 } else if hovered {
                     Some(IconName::ChevronDown)
@@ -339,10 +393,26 @@ impl Render for SidebarPanel {
                         if !this.collapsed_sections.remove(&click_id) {
                             this.collapsed_sections.insert(click_id.clone());
                         }
-                        // 换代次：本次展开/收起是一个新动画实例，元素 id 变了才重放。
-                        this.anim_epoch += 1;
-                        let epoch = this.anim_epoch;
-                        this.section_epochs.insert(click_id.clone(), epoch);
+                        // 自定义正文高度不由我们算，收放直接切，不插值。
+                        if click_full <= 0. {
+                            cx.notify();
+                            return;
+                        }
+                        // 记一笔起点：当前显示多高就从多高开始，中途再点也不会跳。
+                        let now_collapsed = this.collapsed_sections.contains(&click_id);
+                        let from = this
+                            .section_fx
+                            .get(&click_id)
+                            .map(|fx| fx.current())
+                            .unwrap_or(if now_collapsed { 0. } else { click_full });
+                        this.section_fx.insert(
+                            click_id.clone(),
+                            SectionFx {
+                                from,
+                                to: if now_collapsed { 0. } else { click_full },
+                                start: now,
+                            },
+                        );
                         cx.notify();
                     })),
                 );
@@ -364,7 +434,16 @@ impl Render for SidebarPanel {
                         }
                     }
                 };
-                body = body.child(built);
+                // 自定义正文收起来就是整块裁到 0：高度由内容决定，我们不插值。
+                body = body.child(if section_collapsed {
+                    div()
+                        .overflow_hidden()
+                        .h(px(0.))
+                        .child(built)
+                        .into_any_element()
+                } else {
+                    built.into_any_element()
+                });
                 continue;
             }
 
@@ -456,31 +535,12 @@ impl Render for SidebarPanel {
             }
 
             // 折叠容器：高度在 0 与行总高之间插值，行被裁在容器里。
-            // 首次渲染（代次 0）与 rail 态没有折叠动作，直接给终值，不放动画。
-            let full = row_count as f32 * ui::ROW_HEIGHT;
-            let collapsed = !compact && self.collapsed_sections.contains(&section.id);
-            let epoch = self.section_epochs.get(&section.id).copied().unwrap_or(0);
-            let clip: AnyElement = if compact || epoch == 0 {
-                div()
-                    .overflow_hidden()
-                    .h(px(if collapsed { 0. } else { full }))
-                    .children(rows)
-                    .into_any_element()
-            } else {
-                let anim = Animation::new(ui::SECTION_ANIM).with_easing(ui::ease_out_quad);
-                div()
-                    .overflow_hidden()
-                    .children(rows)
-                    .with_animation(
-                        format!("hullo-section-body-{}-{}", section.id, epoch),
-                        anim,
-                        move |el, delta| {
-                            let progress = if collapsed { 1.0 - delta } else { delta };
-                            el.h(px(full * progress))
-                        },
-                    )
-                    .into_any_element()
-            };
+            let height = self.section_height(&section.id, section_collapsed, full, compact, window);
+            let clip: AnyElement = div()
+                .overflow_hidden()
+                .h(px(height))
+                .children(rows)
+                .into_any_element();
             body = body.child(clip);
         }
         }

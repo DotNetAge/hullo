@@ -45,6 +45,9 @@ pub const SIDEBAR_PAD_TOP: f32 = 2.;
 pub const SIDEBAR_PAD_BOTTOM: f32 = 12.;
 /// 分组标题上方的留白。
 pub const SECTION_TITLE_TOP: f32 = 24.;
+/// 收起态分组标题上方的留白：收起后这一节只剩一行标题，
+/// 再按展开时的 24 留白会变成两枚标题之间的大空档。
+pub const SECTION_TITLE_TOP_COLLAPSED: f32 = 8.;
 /// 分组标题下方的留白。
 pub const SECTION_TITLE_BOTTOM: f32 = 10.;
 /// 小字节头的上下内边距：节头高度靠它撑出可点的目标，而不是靠外留白。
