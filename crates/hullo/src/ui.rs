@@ -12,7 +12,7 @@ pub const SIDEBAR_WIDTH: f32 = 248.;
 /// 侧栏收起为图标轨道时的宽度。
 pub const RAIL_WIDTH: f32 = 100.;
 /// 详情缺省宽度。
-pub const DETAIL_WIDTH: f32 = 320.;
+pub const DETAIL_WIDTH: f32 = 520.;
 /// 轨道头高度（内容区与详情区顶部）；侧栏顶行同高。
 pub const HEADER_HEIGHT: f32 = 48.;
 /// 侧栏顶行高度：左侧留给窗口交通灯，右侧放壳自带工具按钮。
