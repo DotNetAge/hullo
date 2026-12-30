@@ -38,3 +38,16 @@ pub fn install(cx: &mut App) {
     // 再切一次，让上面换掉的 light_theme 真正投影到所有窗口。
     Theme::change(ThemeMode::Light, None, cx);
 }
+
+/// 界面基础字重。
+///
+/// macOS 上同名字体、同一字重，gpui 的光栅化（无 gamma 校正的覆盖率贴图）画出来
+/// 就是比 Chromium 的灰度抗锯齿粗一档；网页侧 400 的观感在这里要对应到 300。
+/// 需要时可用 `HULLO_FONT_WEIGHT=400` 退回常规，做 A/B 对照。
+pub fn ui_font_weight() -> gpui_kit::FontWeight {
+    match std::env::var("HULLO_FONT_WEIGHT").ok().as_deref() {
+        Some("400") | Some("normal") => gpui_kit::FontWeight::NORMAL,
+        Some("500") | Some("medium") => gpui_kit::FontWeight::MEDIUM,
+        _ => gpui_kit::FontWeight::LIGHT,
+    }
+}

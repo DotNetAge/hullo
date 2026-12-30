@@ -64,7 +64,12 @@ impl Render for Shell {
             self.applied_detail_span = detail_span;
             cx.defer_in(window, |this, window, cx| this.rebuild_center(window, cx));
         }
-        let mut root = div().size_full().child(self.dock.clone())
+        let mut root = div()
+            .size_full()
+            // 基础字重挂在根上，全树继承：gpui 光栅出来的同一字重比网页粗一档，
+            // 见 `theme::ui_font_weight` 的说明（可用 HULLO_FONT_WEIGHT 对照）。
+            .font_weight(crate::theme::ui_font_weight())
+            .child(self.dock.clone())
             .on_action(cx.listener(|this, _: &CloseTopSheet, _, cx| {
                 this.intent_close_sheet_top(cx);
             }));
