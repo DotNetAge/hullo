@@ -194,14 +194,16 @@ The service registry answers "I need a capability, hand it to me". The event bus
 An event is any `'static` type; the type is the contract:
 
 ```rust
-pub struct OpenInExplorer { pub path: PathBuf }          // the definition knows nothing about listeners
+pub struct OpenFile { pub path: PathBuf }          // the definition knows nothing about listeners
 
-let sub = app.events().subscribe::<OpenInExplorer>(|event, cx| {
+let sub = app.events().subscribe::<OpenFile>(|event, cx| {
     // handlers get &mut gpui::App: call entity.update(cx, ..) to repaint, or emit further events
 });
 
-let handled = app.events().emit(&OpenInExplorer::new(path), cx);   // synchronous, returns the number of handlers
+let handled = app.events().emit(&OpenFile::new(path), cx);   // synchronous, returns the number of handlers
 ```
+
+A name states what happened, never who handles it: `OpenFile { path }` is fine, `OpenInExplorer` is not — the latter bakes the receiver into the contract.
 
 Four rules:
 

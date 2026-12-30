@@ -194,14 +194,16 @@ host.toggle_sidebar_compact(cx)?; // 折叠或展开侧栏
 事件就是任意 `'static` 类型，类型即契约：
 
 ```rust
-pub struct OpenInExplorer { pub path: PathBuf }          // 定义方不需要知道谁在听
+pub struct OpenFile { pub path: PathBuf }          // 定义方不需要知道谁在听
 
-let sub = app.events().subscribe::<OpenInExplorer>(|event, cx| {
+let sub = app.events().subscribe::<OpenFile>(|event, cx| {
     // 处理函数拿 &mut gpui::App：可以 entity.update(cx, ..) 重绘，也可以再发事件
 });
 
-let handled = app.events().emit(&OpenInExplorer::new(path), cx);   // 同步分派，返回处理者个数
+let handled = app.events().emit(&OpenFile::new(path), cx);   // 同步分派，返回处理者个数
 ```
+
+名字只写发生了什么，不写谁来处理：`OpenFile { path }` 可以，`OpenInExplorer` 不行——后者把接收方写进了契约。
 
 四条规矩：
 

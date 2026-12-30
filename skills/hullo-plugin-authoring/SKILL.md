@@ -159,21 +159,23 @@ impl Render for NotesView {
 
 能力取用走服务（`services().provide/require`，同步请求-应答）；「这件事发生了，谁在意谁处理」走事件总线，发布方不认识接收方，多一个关心者只多一个订阅。
 
-事件就是任意 `'static` 类型，类型本身就是契约，不需要注册名字、不需要 `Send + Sync`（在界面线程上发布与处理）：
+事件就是任意 `'static` 类型，类型本身就是契约，不需要注册名字、不需要 `Send + Sync`（在界面线程上发布与处理）。
+
+**命名描述「发生了什么」，不描述「谁来处理」**：`OpenFile { path }` 可以，`OpenInExplorer` 不行——后者把接收方的名字写进了契约，等于发布方替接收方选了宿主，多一个接收方（历史面板、预览器）名字就不对了。同一族动作用同类动词，不要按文件类型分家（不需要 `OpenMd` / `OpenImg` / `OpenCode`）：类型由接收方按扩展名自己判，事件只带路径。
 
 ```rust
 // 事件体：谁都能定义，定义方不需要知道谁在听
-pub struct OpenInExplorer { pub path: PathBuf }
+pub struct OpenFile { pub path: PathBuf }
 
 // 接收方：mount 里订阅，处理函数拿 &mut gpui::App
 let events = app.events();
-let sub = events.subscribe::<OpenInExplorer>(|event, cx| {
+let sub = events.subscribe::<OpenFile>(|event, cx| {
     // 这里可以 entity.update(cx, ..) 触发重绘，也可以再 emit 别的事件
     let _ = &event.path;
 });
 
 // 发布方：任何拿到 Rc<Events> 的地方
-let handled = app.events().emit(&OpenInExplorer::new(path), cx);
+let handled = app.events().emit(&OpenFile::new(path), cx);
 ```
 
 - 取总线只有一条路：`app.events()`（`App::new` 登记的第一个服务，`declare` 阶段就能订阅）。

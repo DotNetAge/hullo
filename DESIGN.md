@@ -533,11 +533,13 @@ pub trait ShellHost {
 `Events` 是随 `App::new` 一起登记的服务：
 
 ```rust
-pub struct OpenInExplorer { pub path: PathBuf }   // 事件就是任意 'static 类型
+pub struct OpenFile { pub path: PathBuf }   // 事件就是任意 'static 类型
 
-let sub = app.events().subscribe::<OpenInExplorer>(|event, cx| { /* 用 cx 改实体、触发重绘 */ });
-app.events().emit(&OpenInExplorer::new(path), cx); // 同步分派，返回处理者个数
+let sub = app.events().subscribe::<OpenFile>(|event, cx| { /* 用 cx 改实体、触发重绘 */ });
+app.events().emit(&OpenFile::new(path), cx); // 同步分派，返回处理者个数
 ```
+
+**命名**：事件名描述发生了什么，不写接收方（`OpenFile`，不是 `OpenInExplorer`）；也不按文件类型拆成一族事件，类型由接收方按扩展名判。
 
 四条约束：
 
