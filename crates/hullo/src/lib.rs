@@ -7,6 +7,7 @@
 
 pub mod app;
 pub mod error;
+pub mod events;
 pub mod host;
 pub mod id;
 pub mod mediator;
@@ -22,6 +23,7 @@ pub mod view;
 
 pub use app::{App, activate, describe_services, expand_detail, run, run_with_assets, show_detail};
 pub use error::{PluginError, ServiceError, ShellError, StartupError};
+pub use events::{Event, Events, Subscription};
 pub use host::ShellHost;
 pub use id::Id;
 pub use mediator::{Service, ServiceContext};

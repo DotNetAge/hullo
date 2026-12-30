@@ -31,9 +31,14 @@ pub type HostSlot = Rc<RefCell<Option<Rc<dyn ShellHost>>>>;
 
 impl App {
     pub fn new() -> Self {
+        let services = ServiceContext::new();
+        // 总线随应用一起生：插件在 `declare` 阶段就能订阅，不必等窗口。
+        services
+            .provide(Rc::new(crate::events::Events::new()))
+            .expect("总线是第一个登记的服务，不可能重复");
         App {
             core: ShellCore::new(),
-            services: ServiceContext::new(),
+            services,
             plugins: Vec::new(),
             host_slot: Rc::new(RefCell::new(None)),
             product_name: "hullo".into(),
@@ -85,6 +90,13 @@ impl App {
 
     pub fn services(&mut self) -> &mut ServiceContext {
         &mut self.services
+    }
+
+    /// 事件总线。装配期登记，插件之间靠它通报事件，不互相持有句柄。
+    pub fn events(&self) -> Rc<crate::events::Events> {
+        self.services
+            .require::<crate::events::Events>()
+            .expect("总线由 App::new 登记，取不到说明服务表被清过")
     }
 
     /// 安装一个插件。装配顺序即声明顺序。
