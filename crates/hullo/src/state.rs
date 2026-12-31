@@ -116,6 +116,8 @@ impl IntentOutcome {
 pub struct ShellCore {
     pub layout: Layout,
     pub surfaces: Surfaces,
+    /// 产品名：窗口标题与内容格空态标题都用它。
+    pub product_name: String,
 }
 
 impl ShellCore {
@@ -123,6 +125,7 @@ impl ShellCore {
         ShellCore {
             layout: Layout::default(),
             surfaces: Surfaces::default(),
+            product_name: String::new(),
         }
     }
 

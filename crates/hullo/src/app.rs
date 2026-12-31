@@ -106,7 +106,8 @@ impl App {
     }
 
     /// 交给壳：编排状态、服务表与意图服务槽；装配期的插件列表到此为止。
-    pub fn into_parts(self) -> (ShellCore, ServiceContext, HostSlot) {
+    pub fn into_parts(mut self) -> (ShellCore, ServiceContext, HostSlot) {
+        self.core.product_name = self.product_name.clone();
         (self.core, self.services, self.host_slot)
     }
 }

@@ -669,7 +669,14 @@ impl Render for ContentPanel {
                 .as_ref()
                 .and_then(|id| state.core.surfaces.content.get(id.as_str()))
                 .and_then(|entry| entry.title.clone())
-                .unwrap_or_else(|| "还没有打开文件".to_string());
+                .unwrap_or_else(|| {
+                    let name = state.core.product_name.clone();
+                    if name.is_empty() {
+                        "还没有打开文件".to_string()
+                    } else {
+                        name
+                    }
+                });
             let tools: Vec<(Id, crate::view::View)> = active
                 .as_ref()
                 .map(|id| {
@@ -732,13 +739,19 @@ impl Render for ContentPanel {
 
         let body: AnyElement = match built {
             Some(view) => view.into_any_element(),
-            None => div()
+            None => v_flex()
                 .size_full()
                 .items_center()
                 .justify_center()
+                .gap_2()
                 .text_sm()
                 .text_color(muted)
-                .child("")
+                .child("还没有打开文件")
+                .child(
+                    div()
+                        .text_xs()
+                        .child("在左侧的文件树里点开一个文件，这里就显示它"),
+                )
                 .into_any_element(),
         };
 
