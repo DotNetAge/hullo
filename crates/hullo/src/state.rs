@@ -131,7 +131,6 @@ impl ShellCore {
         if self.surfaces.detail.get(id.as_str()).is_none() {
             return Err(ShellError::NotFound(id));
         }
-        eprintln!("[hullo] core.open_detail called for {:?} (backtrace below)", id);
         let evicted = self.surfaces.detail.deck.open(id);
         Ok(IntentOutcome {
             changed: true,
@@ -139,11 +138,25 @@ impl ShellCore {
         })
     }
 
+    /// 关掉当前那一个标签。右栏是标签组，关掉一个不等于整栏收起。
     pub fn close_detail(&mut self) -> IntentOutcome {
         if self.surfaces.detail.deck.displayed().is_none() {
             return IntentOutcome::unchanged();
         }
-        let evicted = self.surfaces.detail.deck.close();
+        let evicted = self.surfaces.detail.deck.close_current();
+        IntentOutcome {
+            changed: true,
+            evicted,
+        }
+    }
+
+    /// 关掉指定的那一个标签（本来没开则什么都不变）。
+    pub fn close_detail_of(&mut self, id: impl Into<Id>) -> IntentOutcome {
+        let id = id.into();
+        let evicted = self.surfaces.detail.deck.close(id.as_str());
+        if evicted.is_empty() {
+            return IntentOutcome::unchanged();
+        }
         IntentOutcome {
             changed: true,
             evicted,

@@ -5,6 +5,8 @@ use crate::surfaces::sidebar::{Badge, RowKind};
 use crate::ui;
 use gpui_kit::assets::IconName;
 use gpui_kit::component::dock::{BasePanel, Panel as DockPanel, PanelEvent};
+use gpui_kit::component::menu::PopupMenuItem;
+use gpui_kit::component::tab::{Tab, TabBar};
 use gpui_kit::component::{
     ActiveTheme as _,
     button::{Button, ButtonVariants as _},
@@ -784,50 +786,53 @@ impl DockPanel for DetailPanel {
 
 impl Render for DetailPanel {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        eprintln!("[hullo] detail render");
         let border = cx.theme().border;
         let bg = cx.theme().background;
 
-        let Some(displayed) = self.state.borrow().core.displayed_detail().cloned() else {
+        // 右栏是标签组：开着的详情都挂在标签条上，当前显示其中一个。
+        let (tabs, current, tool_views) = {
+            let state = self.state.borrow();
+            let detail = &state.core.surfaces.detail;
+            let tabs: Vec<(Id, String, Option<IconName>)> = detail
+                .opened()
+                .map(|entry| (entry.id.clone(), entry.title.clone(), entry.icon))
+                .collect();
+            let current = detail.deck.displayed().cloned();
+            let tool_views: Vec<(Id, crate::view::View)> = match current.as_ref() {
+                Some(current) => state
+                    .core
+                    .surfaces
+                    .toolbar
+                    .visible_in(ToolbarSurface::Detail, Some(current))
+                    .into_iter()
+                    .filter(|entry| entry.slot == Slot::Trailing)
+                    .map(|entry| (entry.id.clone(), entry.view.clone()))
+                    .collect(),
+                None => Vec::new(),
+            };
+            (tabs, current, tool_views)
+        };
+
+        let Some(current) = current else {
             return div().size_full().bg(bg).into_any_element();
         };
 
-        let (title, icon, tool_views) = {
-            let state = self.state.borrow();
-            let (title, icon) = state
-                .core
-                .surfaces
-                .detail
-                .get(displayed.as_str())
-                .map(|entry| (entry.title.clone(), entry.icon))
-                .unwrap_or_default();
-            let tools: Vec<(Id, crate::view::View)> = state
-                .core
-                .surfaces
-                .toolbar
-                .visible_in(ToolbarSurface::Detail, Some(&displayed))
-                .into_iter()
-                .filter(|entry| entry.slot == Slot::Trailing)
-                .map(|entry| (entry.id.clone(), entry.view.clone()))
-                .collect();
-            (title, icon, tools)
-        };
-
-        if !self.state.borrow().detail_views.contains_key(&displayed) {
+        // 当前这一格的视图：第一次显示时建，之后复用，切标签不重建。
+        if !self.state.borrow().detail_views.contains_key(&current) {
             let view = self
                 .state
                 .borrow()
                 .core
                 .surfaces
                 .detail
-                .get(displayed.as_str())
+                .get(current.as_str())
                 .map(|entry| entry.view.clone());
             if let Some(view) = view {
                 let built = view.build(window, &mut *cx);
                 self.state
                     .borrow_mut()
                     .detail_views
-                    .insert(displayed.clone(), built);
+                    .insert(current.clone(), built);
             }
         }
 
@@ -835,15 +840,70 @@ impl Render for DetailPanel {
             .state
             .borrow()
             .detail_views
-            .get(&displayed)
+            .get(&current)
             .cloned();
         let tools: Vec<AnyElement> = cached_tools(&self.state, tool_views, window, &mut *cx);
-
         let expanded = self.state.borrow().core.layout.detail_expanded;
-        let head = PanelHeader::new(title)
-            .icon(icon)
-            .tools(tools)
-            .action(
+
+        // 标签条：每个开着的详情一个标签，点标签切换。
+        let ids: Vec<Id> = tabs.iter().map(|(id, _, _)| id.clone()).collect();
+        let selected = tabs
+            .iter()
+            .position(|(id, _, _)| *id == current)
+            .unwrap_or(0);
+        let shell = self.shell.clone();
+        let click_ids = ids.clone();
+        let mut bar = TabBar::new("hullo-detail-tabs")
+            .selected_index(selected)
+            .on_click(cx.listener(move |_this: &mut DetailPanel, index: &usize, _w, cx| {
+                let Some(id) = click_ids.get(*index).cloned() else {
+                    return;
+                };
+                let shell = shell.clone();
+                deferred(shell, cx, move |shell, cx| {
+                    if let Err(err) = shell.intent_open_detail(id, cx) {
+                        eprintln!("hullo: 切换详情失败（{err}）");
+                    }
+                });
+            }));
+
+        for (id, title, icon) in &tabs {
+            // 注意：`Tab::icon()` 会让标签变成纯图标、不画文字，所以图标走 prefix。
+            let mut tab = Tab::new().label(title.clone());
+            if let Some(icon) = icon {
+                tab = tab.prefix(*icon);
+            }
+            let _ = id;
+            bar = bar.child(tab);
+        }
+
+        let menu_ids = ids.clone();
+        let menu_shell = self.shell.clone();
+        bar = bar.context_menu(move |index, menu, _window, _cx| {
+            let Some(id) = menu_ids.get(index).cloned() else {
+                return menu;
+            };
+            let shell = menu_shell.clone();
+            let close_id = id.clone();
+            menu.item(PopupMenuItem::new("关闭").on_click(
+                move |_: &ClickEvent, _window: &mut Window, cx: &mut gpui_kit::App| {
+                    let shell = shell.clone();
+                    let id = close_id.clone();
+                    deferred(shell, cx, move |shell, cx| {
+                        if let Err(err) = shell.intent_close_detail_of(id, cx) {
+                            eprintln!("hullo: 关闭详情失败（{err}）");
+                        }
+                    });
+                },
+            ))
+        });
+
+        let mut suffix = h_flex().gap_1().items_center().ml_auto();
+        for tool in tools {
+            suffix = suffix.child(tool);
+        }
+        suffix = suffix
+            .child(
                 Button::new("hullo-expand-detail")
                     .ghost()
                     .icon(if expanded {
@@ -866,7 +926,7 @@ impl Render for DetailPanel {
                     }))
                     .into_any_element(),
             )
-            .action(
+            .child(
                 Button::new("hullo-close-detail")
                     .ghost()
                     .icon(IconName::Close)
@@ -878,8 +938,8 @@ impl Render for DetailPanel {
                         });
                     }))
                     .into_any_element(),
-            )
-            .build(cx);
+            );
+        bar = bar.suffix(suffix);
 
         let body: AnyElement = match built {
             Some(view) => view.into_any_element(),
@@ -891,7 +951,7 @@ impl Render for DetailPanel {
             .bg(bg)
             .border_l(px(ui::DIVIDER))
             .border_color(border)
-            .child(head)
+            .child(bar)
             .child(div().flex_1().min_h_0().child(body))
             .into_any_element()
     }

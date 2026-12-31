@@ -156,7 +156,7 @@ mod tests {
     #[test]
     fn subscribe_marks_interest() {
         let events = Events::new();
-        let _sub = events.subscribe::<Opened, _>(|_, _| {});
+        let _sub = events.subscribe::<Opened>(|_, _| {});
         assert!(events.has_subscribers::<Opened>());
         assert!(!events.has_subscribers::<Closed>());
     }
@@ -164,7 +164,7 @@ mod tests {
     #[test]
     fn subscription_drop_unregisters() {
         let events = Events::new();
-        let sub = events.subscribe::<Opened, _>(|_, _| {});
+        let sub = events.subscribe::<Opened>(|_, _| {});
         assert_eq!(events.subscriber_count::<Opened>(), 1);
         drop(sub);
         assert_eq!(events.subscriber_count::<Opened>(), 0);
@@ -173,7 +173,7 @@ mod tests {
     #[test]
     fn cancel_unregisters() {
         let events = Events::new();
-        let sub = events.subscribe::<Closed, _>(|_, _| {});
+        let sub = events.subscribe::<Closed>(|_, _| {});
         sub.cancel();
         assert_eq!(events.subscriber_count::<Closed>(), 0);
     }
@@ -181,8 +181,8 @@ mod tests {
     #[test]
     fn types_do_not_interfere() {
         let events = Events::new();
-        let _a = events.subscribe::<Opened, _>(|_, _| {});
-        let _b = events.subscribe::<Closed, _>(|_, _| {});
+        let _a = events.subscribe::<Opened>(|_, _| {});
+        let _b = events.subscribe::<Closed>(|_, _| {});
         assert_eq!(events.subscriber_count::<Opened>(), 1);
         assert_eq!(events.subscriber_count::<Closed>(), 1);
     }

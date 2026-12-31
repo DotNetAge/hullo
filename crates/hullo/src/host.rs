@@ -17,7 +17,10 @@ use gpui_kit::App;
 /// 这与“由外部决定开合”并不矛盾——决定权仍在调用方。
 pub trait ShellHost {
     fn open_detail(&self, id: Id, cx: &mut App) -> Result<(), ShellError>;
+    /// 关掉当前那一个详情标签。
     fn close_detail(&self, cx: &mut App) -> Result<(), ShellError>;
+    /// 关掉指定的那一个详情标签，其他标签不受影响。
+    fn close_detail_of(&self, id: Id, cx: &mut App) -> Result<(), ShellError>;
     fn collapse_detail(&self, cx: &mut App) -> Result<(), ShellError>;
     fn expand_detail(&self, cx: &mut App) -> Result<(), ShellError>;
     /// 压入一层 Sheet（fresh 语义）。同 id 已在栈中时旧层出栈、重建新实例——

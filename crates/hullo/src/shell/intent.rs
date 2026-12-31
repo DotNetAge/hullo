@@ -10,17 +10,25 @@ use std::time::Instant;
 impl Shell {
     // ---- 意图（ShellHost 的落地实现） ----
 
-    fn intent_open_detail(&mut self, id: Id, cx: &mut Context<Self>) -> Result<(), ShellError> {
+    pub(super) fn intent_open_detail(&mut self, id: Id, cx: &mut Context<Self>) -> Result<(), ShellError> {
         let outcome = self.state.borrow_mut().core.open_detail(id)?;
         self.settle(outcome, cx);
         Ok(())
     }
 
     pub(super) fn intent_close_detail(&mut self, cx: &mut Context<Self>) -> Result<(), ShellError> {
-        let before = self.state.borrow().core.displayed_detail().cloned();
         let outcome = self.state.borrow_mut().core.close_detail();
-        let after = self.state.borrow().core.displayed_detail().cloned();
-        eprintln!("[hullo] close_detail before={before:?} after={after:?} changed={}", outcome.changed);
+        self.settle(outcome, cx);
+        Ok(())
+    }
+
+    /// 关掉指定的那一个详情标签，其他标签不受影响。
+    pub(super) fn intent_close_detail_of(
+        &mut self,
+        id: Id,
+        cx: &mut Context<Self>,
+    ) -> Result<(), ShellError> {
+        let outcome = self.state.borrow_mut().core.close_detail_of(id);
         self.settle(outcome, cx);
         Ok(())
     }
@@ -204,6 +212,10 @@ impl ShellHost for HostHandle {
 
     fn close_detail(&self, cx: &mut gpui_kit::App) -> Result<(), ShellError> {
         self.with_shell(cx, |shell, cx| shell.intent_close_detail(cx))?
+    }
+
+    fn close_detail_of(&self, id: Id, cx: &mut gpui_kit::App) -> Result<(), ShellError> {
+        self.with_shell(cx, |shell, cx| shell.intent_close_detail_of(id, cx))?
     }
 
     fn collapse_detail(&self, cx: &mut gpui_kit::App) -> Result<(), ShellError> {

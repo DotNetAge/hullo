@@ -82,25 +82,29 @@ impl DetailEntry {
     }
 }
 
-/// 显示位 + 池。
+/// 右栏挂着的详情标签：开着哪些、当前看哪一个。
 ///
-/// 显示位唯一：同一时刻只显示一个详情。关闭不是销毁，而是把它推进池；
-/// 再次打开时若在池中则原位复活，因此滚动位置、输入中的内容都还在。
-/// 池有上限并按最近使用淘汰，被淘汰的条目由壳负责真正卸载。
+/// 与内容区那“一格”不同，这里不按顶替工作：`open` 只让某个条目成为当前，
+/// 已经在标签里的条目一个都不退出。右栏因此能同时挂着助手、文件树、数据库
+/// 这类各自独立的条目，靠标签切换，互不占位。
+/// 上限按标签数算，超出后从最久没看的那个开始关，被关掉的由壳负责卸载。
 #[derive(Debug)]
 pub struct DetailDeck {
+    /// 开着的标签，顺序即显示顺序。
+    tabs: Vec<Id>,
     /// 当前显示的那个。
-    displayed: Option<Id>,
-    /// 最近使用在前。
-    pool: Vec<Id>,
+    current: Option<Id>,
+    /// 最近使用在前，超出上限时从这里挑最久没看的关掉。
+    used: Vec<Id>,
     capacity: usize,
 }
 
 impl Default for DetailDeck {
     fn default() -> Self {
         DetailDeck {
-            displayed: None,
-            pool: Vec::new(),
+            tabs: Vec::new(),
+            current: None,
+            used: Vec::new(),
             capacity: 8,
         }
     }
@@ -124,63 +128,91 @@ impl DetailDeck {
     }
 
     pub fn displayed(&self) -> Option<&Id> {
-        self.displayed.as_ref()
+        self.current.as_ref()
     }
 
-    pub fn in_pool(&self, id: &str) -> bool {
-        self.pool.iter().any(|p| p == id)
+    /// 开着的标签，按打开顺序。
+    pub fn tabs(&self) -> &[Id] {
+        &self.tabs
     }
 
-    pub fn pool(&self) -> &[Id] {
-        &self.pool
+    pub fn is_open(&self, id: &str) -> bool {
+        self.tabs.iter().any(|t| t == id)
     }
 
-    /// 打开一个详情：顶替当前显示位，旧的那个进池。
-    /// 返回被淘汰出池、需要真正卸载的条目。
+    /// 打开一个详情：不在标签里就加一个标签，已在就只切过去。
+    /// 唯一的例外是超出上限——最久没看的那个被关掉，返回给壳卸载。
     pub fn open(&mut self, id: Id) -> Vec<Id> {
-        if self.displayed.as_ref() == Some(&id) {
-            return Vec::new();
+        if !self.tabs.contains(&id) {
+            self.tabs.push(id.clone());
         }
-        let previous = self.displayed.replace(id.clone());
-        self.pool.retain(|p| *p != id);
-        if let Some(previous) = previous {
-            self.push_pool(previous);
-        }
+        self.current = Some(id.clone());
+        self.touch(&id);
         self.trim()
     }
 
-    /// 关闭当前显示位：它进池而不是销毁。返回被淘汰的条目。
-    pub fn close(&mut self) -> Vec<Id> {
-        let Some(current) = self.displayed.take() else {
+    /// 关掉一个标签，返回需要卸载的条目（本来就没开则空）。
+    /// 关的是当前那个时，当前让给右邻，没有右邻则让给最后一个。
+    pub fn close(&mut self, id: &str) -> Vec<Id> {
+        let Some(pos) = self.tabs.iter().position(|t| t == id) else {
             return Vec::new();
         };
-        self.push_pool(current);
-        self.trim()
+        self.tabs.remove(pos);
+        self.used.retain(|u| u != id);
+        if self.current.as_ref().is_some_and(|c| c.as_str() == id) {
+            self.current = self.tabs.get(pos).or_else(|| self.tabs.last()).cloned();
+        }
+        vec![Id::from(id.to_string())]
     }
 
-    /// 条目被移除时从两处彻底摘掉。
+    /// 关掉当前显示的那个。
+    pub fn close_current(&mut self) -> Vec<Id> {
+        match self.current.clone() {
+            Some(id) => self.close(id.as_str()),
+            None => Vec::new(),
+        }
+    }
+
+    /// 条目被移除时从标签里彻底摘掉（卸载由条目移除那一侧负责）。
     pub fn forget(&mut self, id: &str) {
-        if self.displayed.as_ref().is_some_and(|d| d == id) {
-            self.displayed = None;
+        let Some(pos) = self.tabs.iter().position(|t| t == id) else {
+            return;
+        };
+        self.tabs.remove(pos);
+        self.used.retain(|u| u != id);
+        if self.current.as_ref().is_some_and(|c| c.as_str() == id) {
+            self.current = self.tabs.get(pos).or_else(|| self.tabs.last()).cloned();
         }
-        self.pool.retain(|p| p != id);
     }
 
-    fn push_pool(&mut self, id: Id) {
-        self.pool.retain(|p| *p != id);
-        self.pool.insert(0, id);
+    fn touch(&mut self, id: &Id) {
+        self.used.retain(|u| u != id);
+        self.used.insert(0, id.clone());
     }
 
-    /// 超出容量后从尾部（最久未用）淘汰。
+    /// 超出上限后从最久没看的开始关，当前那个不关。
     fn trim(&mut self) -> Vec<Id> {
-        if self.pool.len() <= self.capacity {
-            return Vec::new();
+        let mut evicted = Vec::new();
+        while self.tabs.len() > self.capacity {
+            let victim = self
+                .used
+                .iter()
+                .rev()
+                .find(|id| self.tabs.contains(*id) && self.current.as_ref() != Some(*id))
+                .cloned();
+            let Some(id) = victim else {
+                // 只剩当前这一个，不能再关。
+                break;
+            };
+            self.tabs.retain(|t| t != &id);
+            self.used.retain(|u| u != &id);
+            evicted.push(id);
         }
-        self.pool.split_off(self.capacity)
+        evicted
     }
 }
 
-/// 详情注册表：条目表 + 显示位。
+/// 详情注册表：条目表 + 标签组。
 #[derive(Default, Debug)]
 pub struct DetailRegistry {
     entries: Vec<DetailEntry>,
@@ -226,6 +258,14 @@ impl DetailRegistry {
     pub fn entries(&self) -> &[DetailEntry] {
         &self.entries
     }
+
+    /// 开着的详情，按标签顺序。
+    pub fn opened(&self) -> impl Iterator<Item = &DetailEntry> {
+        self.deck
+            .tabs()
+            .iter()
+            .filter_map(|id| self.get(id.as_str()))
+    }
 }
 
 #[cfg(test)]
@@ -233,51 +273,65 @@ mod tests {
     use super::*;
 
     #[test]
-    fn close_pools_instead_of_destroy() {
-        let mut deck = DetailDeck::default();
-        deck.open(Id::from("a"));
-        assert_eq!(deck.displayed(), Some(&Id::from("a")));
-        assert!(deck.close().is_empty());
-        assert_eq!(deck.displayed(), None);
-        assert!(deck.in_pool("a"), "关闭应进池而不是消失");
-    }
-
-    #[test]
-    fn reopen_reuses_pooled_entry() {
-        let mut deck = DetailDeck::default();
-        deck.open(Id::from("a"));
-        deck.close();
-        deck.open(Id::from("a"));
-        assert!(deck.pool().is_empty(), "从池取出后不应重复留在池里");
-        assert_eq!(deck.displayed(), Some(&Id::from("a")));
-    }
-
-    #[test]
-    fn opening_another_pushes_previous_into_pool() {
+    fn opening_a_second_detail_keeps_the_first_tab() {
         let mut deck = DetailDeck::default();
         deck.open(Id::from("a"));
         deck.open(Id::from("b"));
-        assert_eq!(deck.pool(), &[Id::from("a")]);
+        assert_eq!(deck.tabs(), &[Id::from("a"), Id::from("b")]);
+        assert_eq!(deck.displayed(), Some(&Id::from("b")));
     }
 
     #[test]
-    fn overflow_evicts_least_recently_used() {
-        let mut deck = DetailDeck::with_capacity(2);
-        for id in ["a", "b", "c"] {
-            deck.open(Id::from(id));
-            deck.close();
-        }
-        // a 最先入池，容量 2 后被淘汰。
-        assert_eq!(deck.pool(), &[Id::from("c"), Id::from("b")]);
-        assert!(!deck.in_pool("a"));
-    }
-
-    #[test]
-    fn forget_clears_both_slots() {
+    fn reopening_an_open_detail_only_switches_to_it() {
         let mut deck = DetailDeck::default();
         deck.open(Id::from("a"));
-        deck.forget("a");
-        assert_eq!(deck.displayed(), None);
-        assert!(deck.pool().is_empty());
+        deck.open(Id::from("b"));
+        assert!(deck.open(Id::from("a")).is_empty(), "切回去不应卸载任何东西");
+        assert_eq!(deck.tabs(), &[Id::from("a"), Id::from("b")]);
+        assert_eq!(deck.displayed(), Some(&Id::from("a")));
+    }
+
+    #[test]
+    fn closing_the_current_tab_falls_back_to_the_neighbour() {
+        let mut deck = DetailDeck::default();
+        for id in ["a", "b", "c"] {
+            deck.open(Id::from(id));
+        }
+        deck.open(Id::from("b"));
+        assert_eq!(deck.close("b"), vec![Id::from("b")]);
+        assert_eq!(deck.tabs(), &[Id::from("a"), Id::from("c")]);
+        assert_eq!(deck.displayed(), Some(&Id::from("c")), "右邻优先");
+
+        deck.open(Id::from("c"));
+        assert_eq!(deck.close_current(), vec![Id::from("c")]);
+        assert_eq!(deck.displayed(), Some(&Id::from("a")), "没有右邻就给最后一个");
+    }
+
+    #[test]
+    fn overflow_evicts_least_recently_used_tab() {
+        let mut deck = DetailDeck::with_capacity(2);
+        deck.open(Id::from("a"));
+        deck.open(Id::from("b"));
+        deck.open(Id::from("a"));
+        // a 刚用过，b 变成最久没看的那个。
+        assert_eq!(deck.open(Id::from("c")), vec![Id::from("b")]);
+        assert_eq!(deck.tabs(), &[Id::from("a"), Id::from("c")]);
+    }
+
+    #[test]
+    fn closing_an_unopened_detail_is_a_no_op() {
+        let mut deck = DetailDeck::default();
+        assert!(deck.close("a").is_empty());
+        assert!(deck.close_current().is_empty());
+    }
+
+    #[test]
+    fn forget_clears_the_tab() {
+        let mut deck = DetailDeck::default();
+        deck.open(Id::from("a"));
+        deck.open(Id::from("b"));
+        deck.forget("b");
+        assert_eq!(deck.tabs(), &[Id::from("a")]);
+        assert_eq!(deck.displayed(), Some(&Id::from("a")));
     }
 }
