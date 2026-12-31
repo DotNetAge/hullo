@@ -21,6 +21,18 @@ impl TabIntent {
     }
 }
 
+/// 打开的东西怎么占地方：由声明方决定，壳只照办。
+///
+/// - `Shared`：每打开一个就多一格，并排在 Body 顶上的标签带里，互相切。
+/// - `Exclusive`：不新增标签，直接顶掉当前这一格——同一时刻只有一个。
+///   终端、设置这类「全场只有一个」的面板用它；同一认领者再打开别的文件就是替换。
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Placement {
+    #[default]
+    Shared,
+    Exclusive,
+}
+
 /// 插件对「某种文件」的认领声明：谁能显示它、怎么造那一格视图。
 ///
 /// 声明期注册，运行期由宿主按路径问认领者要一格。认领只回答两个问题
@@ -30,6 +42,8 @@ pub struct TabEntry {
     pub id: Id,
     pub order: i32,
     pub intent: TabIntent,
+    /// 打开时是并排加一格，还是顶掉当前这格。
+    pub placement: Placement,
     pub claims: Box<dyn Fn(&Path) -> bool>,
     pub view: Box<dyn Fn(&Path) -> View>,
 }
@@ -55,8 +69,22 @@ pub fn tab_entry(
         id: id.into(),
         order: 0,
         intent,
+        placement: Placement::Shared,
         claims: Box::new(claims),
         view: Box::new(view),
+    }
+}
+
+impl TabEntry {
+    /// 改口：打开这个认领者的文件不再加一格，而是顶掉当前那格。
+    pub fn exclusive(mut self) -> Self {
+        self.placement = Placement::Exclusive;
+        self
+    }
+
+    pub fn shared(mut self) -> Self {
+        self.placement = Placement::Shared;
+        self
     }
 }
 
@@ -71,6 +99,8 @@ pub struct ContentEntry {
     pub file: Option<PathBuf>,
     /// 文件标签的意图；静态条目为 `None`。
     pub tab: Option<TabIntent>,
+    /// 占地方的方式；静态条目默认独占。
+    pub placement: Placement,
 }
 
 impl std::fmt::Debug for ContentEntry {
@@ -92,6 +122,7 @@ impl ContentEntry {
             view: view.into(),
             file: None,
             tab: None,
+            placement: Placement::Exclusive,
         }
     }
 
@@ -118,6 +149,8 @@ pub struct ContentRegistry {
     /// 文件标签认领者（声明期注册）。
     tabs: Vec<TabEntry>,
     active: Option<Id>,
+    /// 正占着 Body 的独占条目。有值时它盖住 `active`，标签带让位。
+    overlay: Option<Id>,
 }
 
 impl ContentRegistry {
@@ -145,7 +178,14 @@ impl ContentRegistry {
             .find(|e| e.file.as_deref() == Some(path) && e.tab == Some(intent))
         {
             let id = existing.id.clone();
-            self.active = Some(id.clone());
+            let placement = existing.placement;
+            match placement {
+                Placement::Exclusive => self.overlay = Some(id.clone()),
+                Placement::Shared => {
+                    self.overlay = None;
+                    self.active = Some(id.clone());
+                }
+            }
             return Some(id);
         }
 
@@ -156,26 +196,67 @@ impl ContentRegistry {
             .collect();
         claimers.sort_by_key(|t| t.order);
         let claimer = claimers.first()?;
+        let claimer_id = claimer.id.clone();
+        let claimer_order = claimer.order;
+        let claimer_placement = claimer.placement;
 
-        let id = Id::from(format!(
-            "{}_{}_{}",
-            claimer.id.as_str(),
-            intent.as_str(),
-            path_id_suffix(path)
-        ));
         let title = path
             .file_name()
             .map(|n| n.to_string_lossy().into_owned())
             .unwrap_or_else(|| path.to_string_lossy().into_owned());
         let view = (claimer.view)(path);
+
+        if claimer_placement == Placement::Exclusive {
+            // 独占：同一认领者只留一格。换文件就把这一格换掉，旧格连同它的视图一起丢，
+            // 所以 id 每次换一个后缀，壳那边的视图缓存才会跟着重建。
+            let stale: Vec<Id> = self
+                .entries
+                .iter()
+                .filter(|e| {
+                    e.id.as_str()
+                        .starts_with(&format!("{}_exclusive_", claimer_id.as_str()))
+                })
+                .map(|e| e.id.clone())
+                .collect();
+            for old in stale {
+                self.remove(old.as_str());
+            }
+            let id = Id::from(format!(
+                "{}_exclusive_{}_{}",
+                claimer_id.as_str(),
+                intent.as_str(),
+                path_id_suffix(path)
+            ));
+            self.entries.push(ContentEntry {
+                id: id.clone(),
+                order: claimer_order,
+                title: Some(title),
+                view,
+                file: Some(path.to_path_buf()),
+                tab: Some(intent),
+                placement: Placement::Exclusive,
+            });
+            self.overlay = Some(id.clone());
+            return Some(id);
+        }
+
+        let id = Id::from(format!(
+            "{}_{}_{}",
+            claimer_id.as_str(),
+            intent.as_str(),
+            path_id_suffix(path)
+        ));
         self.entries.push(ContentEntry {
             id: id.clone(),
-            order: claimer.order,
+            order: claimer_order,
             title: Some(title),
             view,
             file: Some(path.to_path_buf()),
             tab: Some(intent),
+            placement: Placement::Shared,
         });
+        // 打开一个共享标签就得让开独占位，否则新开的文件被独占格盖着看不见。
+        self.overlay = None;
         self.active = Some(id.clone());
         Some(id)
     }
@@ -188,6 +269,22 @@ impl ContentRegistry {
     /// 已打开的文件标签，按条目顺序。
     pub fn file_tabs(&self) -> impl Iterator<Item = &ContentEntry> {
         self.entries.iter().filter(|e| e.is_file_tab())
+    }
+
+    /// 标签带要画的那些格：文件标签 + 当前活动那一个（哪怕是终端、设置这类非文件条目）。
+    ///
+    /// 只列文件，是因为非文件内容各有各的入口，混进「打开的文件」里反而说不清。
+    pub fn tab_strip_items(&self) -> Vec<(Id, String)> {
+        self.entries
+            .iter()
+            .filter(|e| e.is_file_tab() && e.placement == Placement::Shared)
+            .map(|e| {
+                (
+                    e.id.clone(),
+                    e.title.clone().unwrap_or_else(|| e.id.as_str().to_string()),
+                )
+            })
+            .collect()
     }
 
     /// 文件标签被改名：改条目 id 与标题，保持路径与视图不动。
@@ -228,19 +325,39 @@ impl ContentRegistry {
         closed
     }
 
-    /// 切换活动条目。条目不存在时忽略并返回 `false`。
+    /// 切到某一格。条目不存在时忽略并返回 `false`。
+    ///
+    /// 切共享标签会把独占位让开（不然点了标签画面不动）；切独占条目就盖上。
     pub fn activate(&mut self, id: impl Into<Id>) -> bool {
         let id = id.into();
-        if self.entries.iter().any(|e| e.id == id) {
-            self.active = Some(id);
-            true
-        } else {
-            false
+        let Some(entry) = self.entries.iter().find(|e| e.id == id) else {
+            return false;
+        };
+        match entry.placement {
+            Placement::Exclusive => {
+                self.overlay = Some(id);
+            }
+            Placement::Shared => {
+                self.overlay = None;
+                self.active = Some(id);
+            }
         }
+        true
     }
 
+    /// 当前正显示的那一格：独占位有东西时是它，否则是活动标签。
     pub fn active(&self) -> Option<&Id> {
+        self.overlay.as_ref().or(self.active.as_ref())
+    }
+
+    /// 共享标签这边选中的那一格（不看独占位）。
+    pub fn selected(&self) -> Option<&Id> {
         self.active.as_ref()
+    }
+
+    /// 独占位是不是正盖着。
+    pub fn is_overlay(&self) -> bool {
+        self.overlay.is_some()
     }
 
     pub fn get(&self, id: &str) -> Option<&ContentEntry> {
@@ -258,6 +375,9 @@ impl ContentRegistry {
             return false;
         };
         let removed = self.entries.remove(pos);
+        if self.overlay.as_ref().is_some_and(|a| *a == removed.id) {
+            self.overlay = None;
+        }
         if self.active.as_ref().is_some_and(|a| *a == removed.id) {
             self.active = None;
             self.fallback_active();
@@ -273,6 +393,7 @@ impl ContentRegistry {
         self.active = self
             .entries
             .iter()
+            .filter(|e| e.placement == Placement::Shared)
             .min_by_key(|e| e.order)
             .map(|e| e.id.clone());
     }

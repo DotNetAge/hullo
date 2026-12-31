@@ -8,8 +8,10 @@ use gpui_kit::component::dock::{BasePanel, Panel as DockPanel, PanelEvent};
 use gpui_kit::component::{
     ActiveTheme as _,
     button::{Button, ButtonVariants as _},
+    Sizable as _,
     h_flex, v_flex,
 };
+use gpui::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use std::collections::{HashMap, HashSet};
 
@@ -751,10 +753,53 @@ impl Render for ContentPanel {
                 .into_any_element(),
         };
 
+        // 标签带：Body 里的一层，替掉的是 Body 里的内容，Header 一动不动。
+        // 只有一个文件时不出现——一个标签没有「切换」可言，只会白占一行。
+        let strip = {
+            let (items, current) = {
+                let state = self.state.borrow();
+                (
+                    state.core.surfaces.content.tab_strip_items(),
+                    state.core.surfaces.content.active().cloned(),
+                )
+            };
+            if items.len() < 2 {
+                None
+            } else {
+                let panel = cx.entity();
+                let state_pick = self.state.clone();
+                let pick = std::rc::Rc::new(move |id: Id, cx: &mut gpui_kit::App| {
+                    let changed = state_pick
+                        .borrow_mut()
+                        .core
+                        .activate_content(id)
+                        .map(|outcome| outcome.changed)
+                        .unwrap_or(false);
+                    if changed {
+                        panel.update(cx, |_, cx| cx.notify());
+                    }
+                });
+                let panel = cx.entity();
+                let state_close = self.state.clone();
+                let close = std::rc::Rc::new(move |id: Id, cx: &mut gpui_kit::App| {
+                    let ok = state_close
+                        .borrow_mut()
+                        .core
+                        .close_file_tab(id.as_str())
+                        .is_ok();
+                    if ok {
+                        panel.update(cx, |_, cx| cx.notify());
+                    }
+                });
+                Some(tab_strip(items, current, pick, close, cx))
+            }
+        };
+
         v_flex()
             .size_full()
             .bg(cx.theme().background)
             .child(head)
+            .children(strip)
             .child(div().flex_1().min_h_0().child(body))
             .into_any_element()
     }
@@ -923,15 +968,115 @@ impl Render for DetailPanel {
             None => div().size_full().into_any_element(),
         };
 
+        // 与内容格同一条带：右栏同时开着好几格时，切哪一格有地方点。
+        let strip = {
+            let items: Vec<(Id, String)> = tabs
+                .iter()
+                .map(|(id, title, _)| (id.clone(), title.clone()))
+                .collect();
+            if items.len() < 2 {
+                None
+            } else {
+                let shell = self.shell.clone();
+                let pick = std::rc::Rc::new(move |id: Id, cx: &mut gpui_kit::App| {
+                    let shell = shell.clone();
+                    deferred(shell, cx, move |shell, cx| {
+                        let outcome = shell.state.borrow_mut().core.open_detail(id);
+                        if let Ok(outcome) = outcome {
+                            shell.settle(outcome, cx);
+                        }
+                    });
+                });
+                let shell = self.shell.clone();
+                let close = std::rc::Rc::new(move |id: Id, cx: &mut gpui_kit::App| {
+                    let shell = shell.clone();
+                    deferred(shell, cx, move |shell, cx| {
+                        let outcome = shell.state.borrow_mut().core.close_detail_of(id);
+                        shell.settle(outcome, cx);
+                    });
+                });
+                Some(tab_strip(items, Some(current.clone()), pick, close, cx))
+            }
+        };
+
         v_flex()
             .size_full()
             .bg(bg)
             .border_l(px(ui::DIVIDER))
             .border_color(border)
             .child(head)
+            .children(strip)
             .child(div().flex_1().min_h_0().child(body))
             .into_any_element()
     }
+}
+
+/// Body 顶上的标签带：多个标签时才有，属于 Body，不属于 Header。
+///
+/// 为什么不放进 Header：Header 的契约是「Title + Toolbar」两段，塞第三段就把所有
+/// 面板的头部结构一起改了；而标签换的是 Body 里的内容，本就在 Body 这一层。
+fn tab_strip(
+    items: Vec<(Id, String)>,
+    current: Option<Id>,
+    on_pick: std::rc::Rc<dyn Fn(Id, &mut gpui_kit::App)>,
+    on_close: std::rc::Rc<dyn Fn(Id, &mut gpui_kit::App)>,
+    cx: &gpui_kit::App,
+) -> AnyElement {
+    let theme = cx.theme();
+    let muted = theme.muted_foreground;
+    let fg = theme.foreground;
+    let border = theme.border;
+
+    let mut row = h_flex()
+        .h(px(ui::TAB_STRIP_HEIGHT))
+        .flex_shrink_0()
+        .px_3()
+        .gap(px(ui::TAB_GAP))
+        .items_center()
+        .border_b(px(ui::DIVIDER))
+        .border_color(border)
+        .overflow_hidden();
+
+    for (id, title) in items {
+        let active = current.as_ref() == Some(&id);
+        let pick = on_pick.clone();
+        let id_pick = id.clone();
+        let close = on_close.clone();
+        let id_close = id.clone();
+        row = row.child(
+            h_flex()
+                .id(format!("hullo-tab-{}", id.as_str()))
+                .flex_shrink_0()
+                .max_w(px(ui::TAB_MAX_WIDTH))
+                .h(px(ui::TAB_HEIGHT))
+                .px(px(ui::TAB_PAD_X))
+                .gap_1()
+                .items_center()
+                .rounded(px(ui::ROW_RADIUS - 2.))
+                .text_xs()
+                .cursor_pointer()
+                .when(active, |this| {
+                    this.bg(fg.opacity(0.08)).text_color(fg)
+                })
+                .when(!active, |this| {
+                    this.text_color(muted).hover(|this| this.bg(fg.opacity(0.04)))
+                })
+                .on_click(move |_, _, cx| pick(id_pick.clone(), cx))
+                .child(div().min_w_0().truncate().child(title))
+                .child(
+                    Button::new(format!("hullo-tab-close-{}", id.as_str()))
+                        .ghost()
+                        .xsmall()
+                        .icon(IconName::Close)
+                        .on_click(move |_, _, cx| {
+                            cx.stop_propagation();
+                            close(id_close.clone(), cx);
+                        }),
+                ),
+        );
+    }
+
+    row.into_any_element()
 }
 
 /// 工具栏视图按条目 id 复用实体。

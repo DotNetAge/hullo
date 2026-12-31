@@ -60,6 +60,14 @@ pub const ICON_GAP: f32 = 12.;
 pub const INDENT_STEP: f32 = ICON_SIZE + ICON_GAP;
 /// 分隔条视觉宽度。
 pub const DIVIDER: f32 = 1.;
+
+// ---- 标签带（Body 里那一层，属于 Body 不属于 Header） ----
+pub const TAB_STRIP_HEIGHT: f32 = 36.;
+pub const TAB_HEIGHT: f32 = 26.;
+pub const TAB_PAD_X: f32 = 10.;
+pub const TAB_GAP: f32 = 6.;
+/// 一格标签最多这么宽，再长就截断；标签带本身横向滚动，不挤正文。
+pub const TAB_MAX_WIDTH: f32 = 180.;
 /// 侧栏底色透明度。
 ///
 /// 小于 1 才能透出窗口级的背景模糊；取值过高玻璃感消失，过低文字对比不足。
