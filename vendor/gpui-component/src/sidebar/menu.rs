@@ -454,6 +454,8 @@ impl Styled for SidebarMenu {
 pub struct SidebarMenuItem {
     id: Option<ElementId>,
     icon: Option<Icon>,
+    /// 放在图标之后、标题之前的自定义元素（如正在执行的转圈），由插件自己造。
+    lead: Option<Rc<dyn Fn(&mut Window, &mut App) -> AnyElement + 'static>>,
     label: SharedString,
     accessibility_label: Option<SharedString>,
     accessibility_id: Option<SharedString>,
@@ -478,6 +480,7 @@ impl SidebarMenuItem {
         Self {
             id: None,
             icon: None,
+            lead: None,
             label: label.into(),
             accessibility_label: None,
             accessibility_id: None,
@@ -511,6 +514,18 @@ impl SidebarMenuItem {
     /// Set the icon for the menu item
     pub fn icon(mut self, icon: impl Into<Icon>) -> Self {
         self.icon = Some(icon.into());
+        self
+    }
+
+    /// Set an element shown right before the label, after the icon.
+    ///
+    /// Unlike [`icon`](Self::icon) this takes any element, so a caller can put
+    /// a spinner or a coloured badge there.
+    pub fn lead(
+        mut self,
+        lead: impl Fn(&mut Window, &mut App) -> AnyElement + 'static,
+    ) -> Self {
+        self.lead = Some(Rc::new(lead));
         self
     }
 
@@ -773,6 +788,10 @@ impl PreparedItem {
         let is_focused = focused_item == Some(&row.id);
         let rtl = gpui_base::LayoutDirection::global(cx).is_rtl();
         let context_menu = item.context_menu.clone();
+        let lead = item
+            .lead
+            .as_ref()
+            .map(|lead| lead(window, cx));
 
         div()
             .when_some(focus.cloned(), |this, focus| {
@@ -829,6 +848,7 @@ impl PreparedItem {
                             .text_color(cx.theme().sidebar_accent_foreground)
                     })
                     .when_some(item.icon.clone(), |this, icon| this.child(icon))
+                    .when_some(lead, |this, lead| this.child(lead))
                     .when(is_collapsed, |this| {
                         this.justify_center().when(is_active, |this| {
                             this.bg(cx.theme().tokens.sidebar_accent)
