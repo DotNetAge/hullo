@@ -149,6 +149,10 @@ pub fn run_with_assets<E: AppEntry, A: AssetSource>(
         .with_assets(assets)
         .run(move |cx| {
             gpui_kit::init(cx);
+            // 组件库自己的文案（翻页、提交、重试、上传…）走 rust_i18n，缺省是英文。
+            // 语言只在这里定一次：跟随系统，系统没给或给的不是英文就按中文。
+            // 各宿主不必再逐个改默认按钮的字。
+            apply_locale();
             crate::theme::install(cx);
 
             for plugin in &plugins {
@@ -168,11 +172,76 @@ pub fn run_with_assets<E: AppEntry, A: AssetSource>(
     Ok(())
 }
 
+/// 定一次界面语言：组件库的默认按钮（上一题/下一题/提交/重试/上传…）都从这一个
+/// locale 取词，各宿主不必再逐个改字。
+///
+/// 取值顺序：`HULLO_LOCALE` → macOS 首选语言（`AppleLanguages`）→ `LANG` → 中文。
+/// 不看 `LANG` 优先：桌面应用的 `LANG` 常停在安装时的 `en_US`，跟「系统语言是中文」
+/// 的实际情况对不上，按钮就整排英文。
+fn apply_locale() {
+    let first = std::env::var("HULLO_LOCALE")
+        .ok()
+        .filter(|value| !value.trim().is_empty())
+        .or_else(system_preferred_language)
+        .or_else(|| {
+            std::env::var("LC_ALL")
+                .or_else(|_| std::env::var("LANG"))
+                .ok()
+                .filter(|value| !value.trim().is_empty())
+        })
+        .unwrap_or_else(|| "zh-CN".to_string())
+        .to_lowercase();
+    let locale = if first.starts_with("zh") {
+        "zh-CN"
+    } else {
+        "en"
+    };
+    gpui_kit::component::set_locale(locale);
+}
+
+/// macOS 的首选语言（第一条）：`defaults read -g AppleLanguages` 回的是
+/// `( "zh-Hans-CN", "en-US" )` 这样的 plist 片段，取第一个引号里的串即可。
+fn system_preferred_language() -> Option<String> {
+    let out = std::process::Command::new("defaults")
+        .args(["read", "-g", "AppleLanguages"])
+        .output()
+        .ok()?;
+    if !out.status.success() {
+        return None;
+    }
+    let text = String::from_utf8_lossy(&out.stdout);
+    text.split('"').nth(1).map(|value| value.to_string())
+}
+
 fn window_options(product_name: &str) -> WindowOptions {
+    // 位置与尺寸可由 `HULLO_WINDOW_ORIGIN=x,y` / `HULLO_WINDOW_SIZE=w,h` 覆盖：
+    // 多显示器、以及截图自测需要把窗口挪到没被别的窗口压住的地方时用。
+    let (mut x, mut y) = (160., 120.);
+    if let Ok(raw) = std::env::var("HULLO_WINDOW_ORIGIN") {
+        let parts: Vec<f32> = raw
+            .split(',')
+            .filter_map(|value| value.trim().parse().ok())
+            .collect();
+        if parts.len() == 2 {
+            x = parts[0];
+            y = parts[1];
+        }
+    }
+    let (mut width, mut height) = (1280., 840.);
+    if let Ok(raw) = std::env::var("HULLO_WINDOW_SIZE") {
+        let parts: Vec<f32> = raw
+            .split(',')
+            .filter_map(|value| value.trim().parse().ok())
+            .collect();
+        if parts.len() == 2 {
+            width = parts[0];
+            height = parts[1];
+        }
+    }
     WindowOptions {
         window_bounds: Some(WindowBounds::Windowed(Bounds {
-            origin: point(px(160.), px(120.)),
-            size: size(px(1280.), px(840.)),
+            origin: point(px(x), px(y)),
+            size: size(px(width), px(height)),
         })),
         // 整窗开模糊：侧栏画半透明色、内容与详情画实色，于是只有侧栏透出毛玻璃。
         window_background: gpui_kit::WindowBackgroundAppearance::Blurred,
