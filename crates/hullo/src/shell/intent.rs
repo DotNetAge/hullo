@@ -33,8 +33,58 @@ impl Shell {
         Ok(())
     }
 
-    pub(super) fn intent_collapse_detail(&mut self, cx: &mut Context<Self>) -> Result<(), ShellError> {
-        let outcome = self.state.borrow_mut().core.collapse_detail();
+    /// 打开一个文件标签；没人认领时返回 `NotFound`，让调用方去通报。
+    pub(super) fn intent_open_file_tab(
+        &mut self,
+        path: std::path::PathBuf,
+        intent: crate::surfaces::TabIntent,
+        cx: &mut Context<Self>,
+    ) -> Result<Id, ShellError> {
+        let opened = self.state.borrow_mut().core.open_file_tab(&path, intent);
+        let Some(id) = opened else {
+            return Err(ShellError::NotFound(Id::from(
+                path.to_string_lossy().into_owned(),
+            )));
+        };
+        // 新格要建实体、旧格要换下：这一帧就得重画。
+        cx.notify();
+        Ok(id)
+    }
+
+    pub(super) fn intent_close_file_tab(
+        &mut self,
+        id: Id,
+        cx: &mut Context<Self>,
+    ) -> Result<(), ShellError> {
+        let outcome = self.state.borrow_mut().core.close_file_tab(id.as_str())?;
+        self.settle(outcome, cx);
+        Ok(())
+    }
+
+    pub(super) fn intent_retitle_file_tab(
+        &mut self,
+        from: std::path::PathBuf,
+        to: std::path::PathBuf,
+        cx: &mut Context<Self>,
+    ) -> Result<(), ShellError> {
+        if self.state.borrow_mut().core.retitle_file_tab(&from, &to) {
+            cx.notify();
+        }
+        Ok(())
+    }
+
+    pub(super) fn intent_forget_file_tabs(
+        &mut self,
+        path: std::path::PathBuf,
+        cx: &mut Context<Self>,
+    ) -> Result<(), ShellError> {
+        if self.state.borrow_mut().core.forget_file_tabs(&path) > 0 {
+            cx.notify();
+        }
+        Ok(())
+    }
+
+    pub(super) fn intent_collapse_detail(&mut self, cx: &mut Context<Self>) -> Result<(), ShellError> {        let outcome = self.state.borrow_mut().core.collapse_detail();
         let changed = outcome.changed;
         self.settle(outcome, cx);
         // 恢复缺省宽也是一档宽度切换。
@@ -154,7 +204,7 @@ impl Shell {
         cx.notify();
     }
 
-    fn intent_activate_content(&mut self, id: Id, cx: &mut Context<Self>) -> Result<(), ShellError> {
+    pub(super) fn intent_activate_content(&mut self, id: Id, cx: &mut Context<Self>) -> Result<(), ShellError> {
         let outcome = self.state.borrow_mut().core.activate_content(id)?;
         self.settle(outcome, cx);
         Ok(())
@@ -242,6 +292,38 @@ impl ShellHost for HostHandle {
 
     fn activate_content(&self, id: Id, cx: &mut gpui_kit::App) -> Result<(), ShellError> {
         self.with_shell(cx, |shell, cx| shell.intent_activate_content(id, cx))?
+    }
+
+    fn open_file_tab(
+        &self,
+        path: std::path::PathBuf,
+        intent: crate::surfaces::TabIntent,
+        cx: &mut gpui_kit::App,
+    ) -> Result<Id, ShellError> {
+        self.with_shell(cx, |shell, cx| {
+            shell.intent_open_file_tab(path, intent, cx)
+        })?
+    }
+
+    fn close_file_tab(&self, id: Id, cx: &mut gpui_kit::App) -> Result<(), ShellError> {
+        self.with_shell(cx, |shell, cx| shell.intent_close_file_tab(id, cx))?
+    }
+
+    fn retitle_file_tab(
+        &self,
+        from: std::path::PathBuf,
+        to: std::path::PathBuf,
+        cx: &mut gpui_kit::App,
+    ) -> Result<(), ShellError> {
+        self.with_shell(cx, |shell, cx| shell.intent_retitle_file_tab(from, to, cx))?
+    }
+
+    fn forget_file_tabs(
+        &self,
+        path: std::path::PathBuf,
+        cx: &mut gpui_kit::App,
+    ) -> Result<(), ShellError> {
+        self.with_shell(cx, |shell, cx| shell.intent_forget_file_tabs(path, cx))?
     }
 
     fn toggle_sidebar_compact(&self, cx: &mut gpui_kit::App) -> Result<(), ShellError> {

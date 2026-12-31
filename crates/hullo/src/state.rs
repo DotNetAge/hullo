@@ -1,6 +1,6 @@
 use crate::error::ShellError;
 use crate::id::Id;
-use crate::surfaces::{Surfaces, WidthMode};
+use crate::surfaces::{Surfaces, TabIntent, WidthMode};
 use crate::ui::{DETAIL_WIDTH, RAIL_WIDTH, SIDEBAR_WIDTH};
 
 /// 详情宽度的窗口上限系数：最多占（窗口宽 − 侧栏宽）的 70%。
@@ -185,6 +185,26 @@ impl ShellCore {
             return Err(ShellError::NotFound(id));
         }
         Ok(IntentOutcome::changed())
+    }
+
+    /// 打开一个文件标签。没人认领时返回 `None`，由调用方决定怎么通报。
+    pub fn open_file_tab(&mut self, path: &std::path::Path, intent: TabIntent) -> Option<Id> {
+        self.surfaces.content.open_tab(path, intent)
+    }
+
+    pub fn close_file_tab(&mut self, id: &str) -> Result<IntentOutcome, ShellError> {
+        if !self.surfaces.content.close_file(id) {
+            return Err(ShellError::NotFound(Id::from(id.to_string())));
+        }
+        Ok(IntentOutcome::changed())
+    }
+
+    pub fn retitle_file_tab(&mut self, from: &std::path::Path, to: &std::path::Path) -> bool {
+        self.surfaces.content.retitle_file(from, to)
+    }
+
+    pub fn forget_file_tabs(&mut self, path: &std::path::Path) -> usize {
+        self.surfaces.content.forget_file(path)
     }
 
     pub fn displayed_detail(&self) -> Option<&Id> {

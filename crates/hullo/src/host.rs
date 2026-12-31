@@ -29,6 +29,27 @@ pub trait ShellHost {
     /// 关掉某层 Sheet 及其上面的层。
     fn close_sheet(&self, id: Id, cx: &mut App) -> Result<(), ShellError>;
     fn activate_content(&self, id: Id, cx: &mut App) -> Result<(), ShellError>;
+    /// 打开一个文件标签（看或改）。
+    ///
+    /// 成功返回标签 id。没有人认领这种文件时返回 `Err`——调用方据此发按扩展名的
+    /// 通报（`OpenExtension`），而不是让宿主替它兜底。
+    fn open_file_tab(
+        &self,
+        path: std::path::PathBuf,
+        intent: crate::surfaces::TabIntent,
+        cx: &mut App,
+    ) -> Result<Id, ShellError>;
+    /// 关掉一个文件标签。
+    fn close_file_tab(&self, id: Id, cx: &mut App) -> Result<(), ShellError>;
+    /// 文件改名：把开着的标签对上，两端都要。
+    fn retitle_file_tab(
+        &self,
+        from: std::path::PathBuf,
+        to: std::path::PathBuf,
+        cx: &mut App,
+    ) -> Result<(), ShellError>;
+    /// 文件不在了：关掉所有指向它的标签。
+    fn forget_file_tabs(&self, path: std::path::PathBuf, cx: &mut App) -> Result<(), ShellError>;
     fn toggle_sidebar_compact(&self, cx: &mut App) -> Result<(), ShellError>;
     fn displayed_detail(&self, cx: &App) -> Option<Id>;
 }

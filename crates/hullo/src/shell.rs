@@ -77,7 +77,7 @@ impl Shell {
 
         let weak = cx.entity().downgrade();
         let sidebar = cx.new(|cx| SidebarPanel::new(state.clone(), weak.clone(), cx));
-        let content = cx.new(|cx| ContentPanel::new(state.clone(), cx));
+        let content = cx.new(|cx| ContentPanel::new(state.clone(), weak.clone(), cx));
         let detail = cx.new(|cx| DetailPanel::new(state.clone(), weak.clone(), cx));
 
         let (dock, skin) = DockSkin::dock_area("hullo-main", Some(1), window, &mut *cx);

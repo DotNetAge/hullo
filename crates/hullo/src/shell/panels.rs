@@ -610,13 +610,15 @@ struct SectionSnap {
 /// 内容栏。它没有可关闭的入口，也不发起意图，所以不持壳的句柄。
 pub(crate) struct ContentPanel {
     state: Shared,
+    shell: WeakEntity<Shell>,
     focus: FocusHandle,
 }
 
 impl ContentPanel {
-    pub(super) fn new(state: Shared, cx: &mut Context<Self>) -> Self {
+    pub(super) fn new(state: Shared, shell: WeakEntity<Shell>, cx: &mut Context<Self>) -> Self {
         ContentPanel {
             state,
+            shell,
             focus: cx.focus_handle(),
         }
     }
@@ -660,10 +662,9 @@ impl DockPanel for ContentPanel {
 
 impl Render for ContentPanel {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        eprintln!("[hullo] content render");
         let muted = cx.theme().muted_foreground;
 
-        let (active, title, tool_views) = {
+        let (active, title, tool_views, file_tabs) = {
             let state = self.state.borrow();
             let active = state.core.surfaces.content.active().cloned();
             let title = active
@@ -671,6 +672,19 @@ impl Render for ContentPanel {
                 .and_then(|id| state.core.surfaces.content.get(id.as_str()))
                 .and_then(|entry| entry.title.clone())
                 .unwrap_or_default();
+            // 已打开的文件标签：宿主画条，插件不管。
+            let file_tabs: Vec<(Id, String)> = state
+                .core
+                .surfaces
+                .content
+                .file_tabs()
+                .map(|entry| {
+                    (
+                        entry.id.clone(),
+                        entry.title.clone().unwrap_or_default(),
+                    )
+                })
+                .collect();
             let tools: Vec<(Id, crate::view::View)> = active
                 .as_ref()
                 .map(|id| {
@@ -685,7 +699,7 @@ impl Render for ContentPanel {
                         .collect()
                 })
                 .unwrap_or_default();
-            (active, title, tools)
+            (active, title, tools, file_tabs)
         };
 
         // 活动条目首次出现时创建实体；之后复用，切回来还是原样。
@@ -714,6 +728,23 @@ impl Render for ContentPanel {
 
         let head = PanelHeader::new(title).tools(tools).build(cx);
 
+        // 关掉的文件标签，其视图实体一并丢掉，免得越开越占地。
+        {
+            let alive: Vec<Id> = self
+                .state
+                .borrow()
+                .core
+                .surfaces
+                .content
+                .ids()
+                .cloned()
+                .collect();
+            self.state
+                .borrow_mut()
+                .content_views
+                .retain(|id, _| alive.contains(id));
+        }
+
         let body: AnyElement = match built {
             Some(view) => view.into_any_element(),
             None => div()
@@ -726,11 +757,65 @@ impl Render for ContentPanel {
                 .into_any_element(),
         };
 
-        v_flex()
+        let mut column = v_flex()
             .size_full()
             .bg(cx.theme().background)
-            .child(head)
-            .child(div().flex_1().min_h_0().child(body))
+            .child(head);
+
+        // 文件标签条：一个文件一格，点着切换，右键关闭。
+        if !file_tabs.is_empty() {
+            let ids: Vec<Id> = file_tabs.iter().map(|(id, _)| id.clone()).collect();
+            let selected = active
+                .as_ref()
+                .and_then(|a| ids.iter().position(|id| id == a))
+                .unwrap_or(0);
+
+            let click_ids = ids.clone();
+            let shell = self.shell.clone();
+            let mut bar = TabBar::new("hullo-content-file-tabs")
+                .selected_index(selected)
+                .on_click(cx.listener(
+                    move |_this: &mut ContentPanel, index: &usize, _w, cx| {
+                        let Some(id) = click_ids.get(*index).cloned() else {
+                            return;
+                        };
+                        let shell = shell.clone();
+                        deferred(shell, cx, move |shell, cx| {
+                            if let Err(err) = shell.intent_activate_content(id, cx) {
+                                eprintln!("hullo: 切换文件标签失败（{err}）");
+                            }
+                        });
+                    },
+                ));
+
+            for (_, label) in &file_tabs {
+                bar = bar.child(Tab::new().label(label.clone()));
+            }
+
+            let menu_ids = ids.clone();
+            let menu_shell = self.shell.clone();
+            bar = bar.context_menu(move |index, menu, _window, _cx| {
+                let Some(id) = menu_ids.get(index).cloned() else {
+                    return menu;
+                };
+                let shell = menu_shell.clone();
+                menu.item(PopupMenuItem::new("关闭").on_click(
+                    move |_: &ClickEvent, _window: &mut Window, cx: &mut gpui_kit::App| {
+                        let shell = shell.clone();
+                        let id = id.clone();
+                        deferred(shell, cx, move |shell, cx| {
+                            if let Err(err) = shell.intent_close_file_tab(id, cx) {
+                                eprintln!("hullo: 关闭文件标签失败（{err}）");
+                            }
+                        });
+                    },
+                ))
+            });
+
+            column = column.child(bar);
+        }
+
+        column.child(div().flex_1().min_h_0().child(body))
     }
 }
 

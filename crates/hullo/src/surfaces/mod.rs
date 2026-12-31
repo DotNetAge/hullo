@@ -8,7 +8,7 @@ pub use chrome::{
     FloaterAnimation, FloaterEntry, FloaterRegistry, OverlayEntry, OverlayKind, OverlayRegistry,
     SheetEntry, SheetRegistry, Slot, ToolbarEntry, ToolbarSurface,
 };
-pub use content::{ContentEntry, ContentRegistry};
+pub use content::{tab_entry, ContentEntry, ContentRegistry, TabEntry, TabIntent};
 pub use detail::{DetailDeck, DetailEntry, DetailRegistry, WidthMode};
 pub use settings::{PrefPage, PrefRow, SettingsRegistry};
 pub use sidebar::{
