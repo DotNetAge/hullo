@@ -677,20 +677,16 @@ impl Render for ContentPanel {
                         name
                     }
                 });
-            let tools: Vec<(Id, crate::view::View)> = active
-                .as_ref()
-                .map(|id| {
-                    state
-                        .core
-                        .surfaces
-                        .toolbar
-                        .visible_in(ToolbarSurface::Content, Some(id))
-                        .into_iter()
-                        .filter(|entry| entry.slot == Slot::Trailing)
-                        .map(|entry| (entry.id.clone(), entry.view.clone()))
-                        .collect()
-                })
-                .unwrap_or_default();
+            // 头部是全局的：插件只改标题，工具栏上的入口不分归属，注册了就在。
+            let tools: Vec<(Id, crate::view::View)> = state
+                .core
+                .surfaces
+                .toolbar
+                .on_surface(ToolbarSurface::Content)
+                .into_iter()
+                .filter(|entry| entry.slot == Slot::Trailing)
+                .map(|entry| (entry.id.clone(), entry.view.clone()))
+                .collect();
             (active, title, tools)
         };
 

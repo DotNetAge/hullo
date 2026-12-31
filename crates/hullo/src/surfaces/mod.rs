@@ -45,6 +45,11 @@ impl ToolbarRegistry {
             .collect()
     }
 
+    /// 某条栏位上的全部入口，不分归属。面板头部是公共的：谁注册的入口都在这里出现。
+    pub fn on_surface(&self, surface: ToolbarSurface) -> Vec<&ToolbarEntry> {
+        self.entries.iter().filter(|e| e.surface == surface).collect()
+    }
+
     pub fn remove(&mut self, id: &str) -> bool {
         let before = self.entries.len();
         self.entries.retain(|e| e.id != id);
