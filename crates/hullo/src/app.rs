@@ -141,8 +141,8 @@ pub fn run_with_assets<E: AppEntry, A: AssetSource>(
 
     crate::validate::validate(&app.core.surfaces)?;
 
-    // 第一个内容条目自动成为活动项，界面不会以空白开场。
-    app.core.surfaces.content.fallback_active();
+    // 启动不替谁自动开场：内容格里没有一格是用户点开的，空着比乱开一个面板好。
+    // `fallback_active` 只在活动条目被移除后兜底，不在启动时挑一个。
 
     gpui_kit::application()
         .with_assets(assets)

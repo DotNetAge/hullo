@@ -753,7 +753,7 @@ impl Render for ContentPanel {
                 .justify_center()
                 .text_sm()
                 .text_color(muted)
-                .child("没有可显示的内容")
+                .child("还没有打开文件")
                 .into_any_element(),
         };
 
