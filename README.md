@@ -191,15 +191,15 @@ This is the framework's only mediator: views never mutate layout directly, and m
 
 The service registry answers "I need a capability, hand it to me". The event bus answers the other half: "this happened — whoever cares handles it". The publisher does not know who listens, one more interested plugin means one more subscription, and the publishing code does not change.
 
-An event is a name plus optional context — not a type per event. The publisher names what happened and attaches whatever arguments the listeners need; anyone who cares subscribes by that name. Nothing has to be shared between plugin crates, nothing has to be inherited.
+An event is a name plus named arguments — not a type per event. The publisher names what happened and passes whatever arguments the listeners need, much like a Redis message: the publisher supplies them, the subscriber reads them by name. Nothing has to be shared between plugin crates, nothing has to be inherited.
 
 ```rust
-// publisher: names the fact, attaches the context listeners need
-app.events().emit(Event::new("file_opened").with(path), cx);   // synchronous, returns the number of handlers
+// publisher: names the fact, passes the arguments listeners need
+app.events().emit(Event::new("file_opened").with("path", path), cx);   // synchronous, returns the number of handlers
 
-// receiver: subscribes by name, pulls the context out by type
+// receiver: subscribes by name, pulls arguments out by name (and type)
 let sub = app.events().on("file_opened", |event, cx| {
-    let Some(path) = event.context::<PathBuf>() else { return };
+    let Some(path) = event.arg::<PathBuf>("path") else { return };
     // handlers get &mut gpui::App: call entity.update(cx, ..) to repaint, or emit further events
 });
 ```
@@ -208,7 +208,7 @@ A name states what happened, never who handles it: `file_opened` is fine, `open_
 
 Four rules:
 
-- **Dispatch by name.** A subscriber receives exactly the names it asked for. `ANY` (`"*"`) is a watcher subscription: it receives everything, always last, and exists for monitors and log panels only. The context is one shared `Rc<dyn Any>`; every receiver borrows it with `event.context::<T>()`, and a wrong type simply yields `None`.
+- **Dispatch by name.** A subscriber receives exactly the names it asked for. `ANY` (`"*"`) is a watcher subscription: it receives everything, always last, and exists for monitors and log panels only. Arguments are `name → Rc<dyn Any>`; every receiver reads them with `event.arg::<T>("name")`, gets `event.str("name")` for plain strings, and a wrong name or type simply yields `None`.
 - **Synchronous and re-entrant.** The subscriber list is copied before the handlers run, so emitting or subscribing from inside a handler never trips the borrow checker.
 - **The subscription handle is the lifetime.** Dropping a `Subscription` unsubscribes. Keep it on something that lives as long as the shell — a resident subscription goes into a registered service, a view-level one into the view entity's field. Keeping it in a plugin struct field fails silently: the plugin instance is dropped when the shell is created, `emit` returns 0 from then on, and nothing reports an error.
 - **Nobody may be listening.** With no subscribers the event is discarded (returns 0, not an error). A misspelled name costs nothing at run time, so check it while developing with `has_subscribers(name)`. If late subscribers must still see an event, the receiver keeps its own pending slot — the bus does not buffer.

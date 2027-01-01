@@ -1,8 +1,9 @@
 //! 事件总线。
 //!
 //! 插件之间不互相持有句柄：发布方只管把"发生了什么"投进总线，关心这件事的插件
-//! 自己按名字订阅。**事件只有一种形态**——`Event { name, context }`，不按类型分派，
-//! 也不要求为每个事件定义一个类型：名字由发布方自己定，上下文是任意 `'static` 值。
+//! 自己按名字订阅。**事件只有一种形态**——`Event { name, args }`，不按类型分派，
+//! 也不要求为每个事件定义一个类型：名字由发布方自己定，参数是「参数名 → 值」的列表，
+//! 和 Redis 投递消息一样，值可以是任意 `'static` 类型，只当字符串用也够。
 //!
 //! 与 [`crate::mediator`] 的分工：中介者是**取用**——我要一个能力，拿它来调；
 //! 总线是**通知**——这件事发生了，谁在意谁处理。前者是同步请求-应答，后者是一对多广播，
@@ -21,14 +22,15 @@ use std::rc::{Rc, Weak};
 /// 通配订阅：用来做事件监控台、日志面板这类只观察、不参与业务分派的地方。
 pub const ANY: &str = "*";
 
-/// 一件发生过的事：名字 + 可选上下文。
+/// 一件发生过的事：名字 + 具名参数。
 ///
 /// 名字由发布方自己起，只描述"发生了什么"，不写接收方；框架不规定格式，也不往里塞
-/// 任何别人的名字。上下文就是给接收方的参数，任意 `'static` 值，
-/// 接收方用 [`Event::context`] 按类型取回；不需要参数就不带。
+/// 任何别人的名字。参数是「参数名 → 值」的列表，和 Redis 投递消息一样：发布方给什么，
+/// 接收方就按参数名取什么。值可以是任意 `'static` 类型，接收方按类型取回；
+/// 只当字符串用也完全够——参数名本身就是字符串。
 pub struct Event {
     name: Cow<'static, str>,
-    context: Option<Rc<dyn Any>>,
+    args: Vec<(Cow<'static, str>, Rc<dyn Any>)>,
 }
 
 impl Event {
@@ -36,40 +38,68 @@ impl Event {
     pub fn new(name: impl Into<Cow<'static, str>>) -> Self {
         Self {
             name: name.into(),
-            context: None,
+            args: Vec::new(),
         }
     }
 
-    /// 带一份上下文，接收方用 [`Event::context`] 按类型取。
+    /// 加一个具名参数。接收方用 [`Event::arg`] 按参数名 + 类型取。
     ///
-    /// 多个接收方共享同一份上下文（`Rc`），所以放进来的值不必实现 `Clone`。
-    pub fn with<T: 'static>(mut self, context: T) -> Self {
-        self.context = Some(Rc::new(context));
+    /// 多个接收方共享同一份值（`Rc`），所以放进来的值不必实现 `Clone`。
+    /// 同名参数后加的覆盖先加的。
+    pub fn with<T: 'static>(mut self, name: impl Into<Cow<'static, str>>, value: T) -> Self {
+        self.set_arg(name, Rc::new(value));
         self
     }
 
-    /// 上下文已经是 `Rc` 时用它，省一层包装。
-    pub fn with_context(mut self, context: Rc<dyn Any>) -> Self {
-        self.context = Some(context);
+    /// 值已经是 `Rc<dyn Any>` 时用它，省一层包装。
+    pub fn with_shared(mut self, name: impl Into<Cow<'static, str>>, value: Rc<dyn Any>) -> Self {
+        self.set_arg(name, value);
         self
+    }
+
+    fn set_arg(&mut self, name: impl Into<Cow<'static, str>>, value: Rc<dyn Any>) {
+        let name = name.into();
+        self.args.retain(|(existing, _)| existing != &name);
+        self.args.push((name, value));
     }
 
     pub fn name(&self) -> &str {
         &self.name
     }
 
-    pub fn has_context(&self) -> bool {
-        self.context.is_some()
+    /// 有没有带参数。
+    pub fn has_args(&self) -> bool {
+        !self.args.is_empty()
     }
 
-    /// 按类型借出上下文；类型不对或没带上下文都返回 `None`。
-    pub fn context<T: 'static>(&self) -> Option<&T> {
-        self.context.as_ref()?.downcast_ref::<T>()
+    /// 带了哪些参数名，按加入顺序。
+    pub fn arg_names(&self) -> impl Iterator<Item = &str> {
+        self.args.iter().map(|(name, _)| name.as_ref())
     }
 
-    /// 拿一份上下文的所有权副本（`Rc` 加一次引用），适合要存下来慢慢用的接收方。
-    pub fn context_rc<T: 'static>(&self) -> Option<Rc<T>> {
-        self.context.as_ref()?.clone().downcast::<T>().ok()
+    pub fn has_arg(&self, name: &str) -> bool {
+        self.args.iter().any(|(existing, _)| existing == name)
+    }
+
+    /// 按参数名借出值；名字不对或类型不对都返回 `None`。
+    pub fn arg<T: 'static>(&self, name: &str) -> Option<&T> {
+        self.args
+            .iter()
+            .find(|(existing, _)| existing == name)
+            .and_then(|(_, value)| value.downcast_ref::<T>())
+    }
+
+    /// 拿一份值（`Rc` 加一次引用），适合要存下来慢慢用的接收方。
+    pub fn arg_rc<T: 'static>(&self, name: &str) -> Option<Rc<T>> {
+        self.args
+            .iter()
+            .find(|(existing, _)| existing == name)
+            .and_then(|(_, value)| value.clone().downcast::<T>().ok())
+    }
+
+    /// 按字符串取参数的简写：值本来就是 `String` 时最常用。
+    pub fn str(&self, name: &str) -> Option<&str> {
+        self.arg::<String>(name).map(String::as_str)
     }
 }
 
@@ -77,7 +107,7 @@ impl std::fmt::Debug for Event {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("Event")
             .field("name", &self.name)
-            .field("has_context", &self.context.is_some())
+            .field("args", &self.arg_names().collect::<Vec<_>>())
             .finish()
     }
 }
@@ -206,7 +236,7 @@ impl Events {
         inner.named.get(name).map(|by_id| by_id.len()).unwrap_or(0)
     }
 
-    /// 有没有人关心这个名字的事件（通配订阅者也算）。发布方可以据此决定要不要准备上下文。
+    /// 有没有人关心这个名字的事件（通配订阅者也算）。发布方可以据此决定要不要准备参数。
     pub fn has_subscribers(&self, name: &str) -> bool {
         let inner = self.inner.borrow();
         inner.named.get(name).is_some_and(|by_id| !by_id.is_empty()) || !inner.any.is_empty()
@@ -230,18 +260,33 @@ mod tests {
     use super::*;
 
     #[test]
-    fn name_and_context_round_trip() {
-        let event = Event::new("file_opened").with(String::from("/a/b.md"));
+    fn name_and_named_args_round_trip() {
+        let event = Event::new("file_opened")
+            .with("path", String::from("/a/b.md"))
+            .with("line", 42usize);
         assert_eq!(event.name(), "file_opened");
-        assert_eq!(event.context::<String>().map(String::as_str), Some("/a/b.md"));
-        assert!(event.context::<u32>().is_none());
+        assert_eq!(event.str("path"), Some("/a/b.md"));
+        assert_eq!(event.arg::<usize>("line"), Some(&42));
+        assert_eq!(event.arg::<u32>("line"), None); // 类型不对
+        assert_eq!(event.str("missing"), None); // 名字不对
+        assert!(event.has_arg("path"));
+        assert_eq!(event.arg_names().collect::<Vec<_>>(), vec!["path", "line"]);
     }
 
     #[test]
-    fn no_context_is_fine() {
-        let event = Event::new("app.ready");
-        assert!(!event.has_context());
-        assert!(event.context::<u8>().is_none());
+    fn same_name_overwrites() {
+        let event = Event::new("x")
+            .with("k", String::from("a"))
+            .with("k", String::from("b"));
+        assert_eq!(event.str("k"), Some("b"));
+        assert_eq!(event.arg_names().count(), 1);
+    }
+
+    #[test]
+    fn no_args_is_fine() {
+        let event = Event::new("app_ready");
+        assert!(!event.has_args());
+        assert_eq!(event.str("anything"), None);
     }
 
     #[test]
