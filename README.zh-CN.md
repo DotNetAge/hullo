@@ -191,28 +191,29 @@ host.toggle_sidebar_compact(cx)?; // 折叠或展开侧栏
 
 服务注册表解决「我要一个能力，取来调」；事件总线解决另一半：「这件事发生了，谁在意谁处理」。发布方不知道谁在听，多一个关心者只多一个订阅，发布代码一个字都不用改。
 
-事件就是任意 `'static` 类型，类型即契约：
+事件只是一个名字加一份可选上下文，不是每个事件一个类型。发布方说清这里发生了什么、带上接收方需要的参数；谁在意，谁就按这个名字订阅。插件之间不必共享类型，也不必继承什么。
 
 ```rust
-pub struct OpenFile { pub path: PathBuf }          // 定义方不需要知道谁在听
+// 发布方：只说发生了什么、带什么参数
+app.events().emit(Event::new("explorer.open").with(path), cx);   // 同步分派，返回处理者个数
 
-let sub = app.events().subscribe::<OpenFile>(|event, cx| {
+// 接收方：按名字订阅，需要时按类型取上下文
+let sub = app.events().on("explorer.open", |event, cx| {
+    let Some(path) = event.context::<PathBuf>() else { return };
     // 处理函数拿 &mut gpui::App：可以 entity.update(cx, ..) 重绘，也可以再发事件
 });
-
-let handled = app.events().emit(&OpenFile::new(path), cx);   // 同步分派，返回处理者个数
 ```
 
-名字只写发生了什么，不写谁来处理：`OpenFile { path }` 可以，`OpenInExplorer` 不行——后者把接收方写进了契约。
+名字只写发生了什么，不写谁来处理：`explorer.open` 可以，`open_in_explorer` 不行——后者把接收方写进了契约。名字约定为 `域.动作`，域前缀归发布方自己所有。
 
 四条规矩：
 
-- **按类型分派**：订阅与发布用同一个 `TypeId` 对齐，订阅方只收到自己声明过的类型；事件不加 `Send + Sync`，在界面线程上发布与处理。
+- **按名字分派**：订阅方只收到自己报过名的那些事件。`ANY`（`"*"`）是观察者订阅，全收、永远最后收到，只给监控台与日志面板这类地方用。上下文只有一份共享的 `Rc<dyn Any>`，接收方用 `event.context::<T>()` 借出；类型不对就是 `None`。
 - **同步、可重入**：发布时先拷贝订阅者名单再逐个调用，处理函数里再发布、再订阅都不会撞借用。
 - **凭据即寿命**：`Subscription` 丢掉就退订，所以订阅必须挂在寿命等于壳的对象上——常驻订阅登记成服务，视图级订阅放进视图实体字段。挂在插件结构体字段里会静默失效：插件实例在壳创建时被丢弃，`emit` 此后恒返 0，且没有任何报错。
-- **可能无人接收**：没有订阅者时事件被丢掉（返回 0，不是错误）。要「迟到的订阅也能收到」，接收方自己留待办槽，总线不缓存。
+- **可能无人接收**：没有订阅者时事件被丢掉（返回 0，不是错误）。名字拼错在运行期不报错，开发期用 `has_subscribers(name)` 自查即可。要「迟到的订阅也能收到」，接收方自己留待办槽，总线不缓存。
 
-诊断用 `subscriber_count::<T>()`，发布方也可以用 `has_subscribers::<T>()` 决定要不要准备事件体。
+诊断用 `subscriber_count(name)` / `has_subscribers(name)`，发布方也可以据此决定要不要准备事件体。
 
 ## 覆盖面
 

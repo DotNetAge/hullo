@@ -191,28 +191,29 @@ This is the framework's only mediator: views never mutate layout directly, and m
 
 The service registry answers "I need a capability, hand it to me". The event bus answers the other half: "this happened — whoever cares handles it". The publisher does not know who listens, one more interested plugin means one more subscription, and the publishing code does not change.
 
-An event is any `'static` type; the type is the contract:
+An event is a name plus optional context — not a type per event. The publisher names what happened and attaches whatever arguments the listeners need; anyone who cares subscribes by that name. Nothing has to be shared between plugin crates, nothing has to be inherited.
 
 ```rust
-pub struct OpenFile { pub path: PathBuf }          // the definition knows nothing about listeners
+// publisher: names the fact, attaches the context listeners need
+app.events().emit(Event::new("explorer.open").with(path), cx);   // synchronous, returns the number of handlers
 
-let sub = app.events().subscribe::<OpenFile>(|event, cx| {
+// receiver: subscribes by name, pulls the context out by type
+let sub = app.events().on("explorer.open", |event, cx| {
+    let Some(path) = event.context::<PathBuf>() else { return };
     // handlers get &mut gpui::App: call entity.update(cx, ..) to repaint, or emit further events
 });
-
-let handled = app.events().emit(&OpenFile::new(path), cx);   // synchronous, returns the number of handlers
 ```
 
-A name states what happened, never who handles it: `OpenFile { path }` is fine, `OpenInExplorer` is not — the latter bakes the receiver into the contract.
+A name states what happened, never who handles it: `explorer.open` is fine, `open_in_explorer` is not — the latter bakes the receiver into the contract. Names are conventionally `domain.action`, with the publisher owning its domain prefix.
 
 Four rules:
 
-- **Dispatch by type.** Subscribe and emit through the same `TypeId`, so a subscriber only receives the types it declared. Events carry no `Send + Sync` bound; they are published and handled on the UI thread.
+- **Dispatch by name.** A subscriber receives exactly the names it asked for. `ANY` (`"*"`) is a watcher subscription: it receives everything, always last, and exists for monitors and log panels only. The context is one shared `Rc<dyn Any>`; every receiver borrows it with `event.context::<T>()`, and a wrong type simply yields `None`.
 - **Synchronous and re-entrant.** The subscriber list is copied before the handlers run, so emitting or subscribing from inside a handler never trips the borrow checker.
 - **The subscription handle is the lifetime.** Dropping a `Subscription` unsubscribes. Keep it on something that lives as long as the shell — a resident subscription goes into a registered service, a view-level one into the view entity's field. Keeping it in a plugin struct field fails silently: the plugin instance is dropped when the shell is created, `emit` returns 0 from then on, and nothing reports an error.
-- **Nobody may be listening.** With no subscribers the event is discarded (returns 0, not an error). If late subscribers must still see it, the receiver keeps its own pending slot — the bus does not buffer.
+- **Nobody may be listening.** With no subscribers the event is discarded (returns 0, not an error). A misspelled name costs nothing at run time, so check it while developing with `has_subscribers(name)`. If late subscribers must still see an event, the receiver keeps its own pending slot — the bus does not buffer.
 
-Use `subscriber_count::<T>()` for diagnostics, and `has_subscribers::<T>()` when the publisher only wants to build an event somebody will read.
+Use `subscriber_count(name)` / `has_subscribers(name)` for diagnostics, or when the publisher only wants to build an event somebody will read.
 
 ## Surfaces
 

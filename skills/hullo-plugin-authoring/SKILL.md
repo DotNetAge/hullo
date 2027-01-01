@@ -159,29 +159,30 @@ impl Render for NotesView {
 
 能力取用走服务（`services().provide/require`，同步请求-应答）；「这件事发生了，谁在意谁处理」走事件总线，发布方不认识接收方，多一个关心者只多一个订阅。
 
-事件就是任意 `'static` 类型，类型本身就是契约，不需要注册名字、不需要 `Send + Sync`（在界面线程上发布与处理）。
+事件只有一个形态：**名字 + 一份可选上下文**。不为每个事件定义一个类型，也不用继承——框架自己就不生产事件，名字由发布方定，谁在意谁按名字订阅。上下文就是给接收方的参数，任意 `'static` 值，接收方按类型取；不需要参数就不带。
 
-**命名描述「发生了什么」，不描述「谁来处理」**：`OpenFile { path }` 可以，`OpenInExplorer` 不行——后者把接收方的名字写进了契约，等于发布方替接收方选了宿主，多一个接收方（历史面板、预览器）名字就不对了。同一族动作用同类动词，不要按文件类型分家（不需要 `OpenMd` / `OpenImg` / `OpenCode`）：类型由接收方按扩展名自己判，事件只带路径。
+**命名描述「发生了什么」，不描述「谁来处理」**：`explorer.open` 可以，`open_in_explorer` 不行——后者把接收方的名字写进了契约，等于发布方替接收方选了宿主，多一个接收方（历史面板、预览器）名字就不对了。名字用 `域.动作`，域前缀归发布方自己所有；同一族动作用同类动作，不要按文件类型分家（不需要 `explorer.open_md` / `explorer.open_img`）：文件类型由接收方按扩展名自己判，事件只带路径。
 
 ```rust
-// 事件体：谁都能定义，定义方不需要知道谁在听
-pub struct OpenFile { pub path: PathBuf }
+// 发布方：任何拿到 Rc<Events> 的地方，只说这里发生了什么、带什么参数
+let handled = app.events().emit(Event::new("explorer.open").with(path), cx);
 
-// 接收方：mount 里订阅，处理函数拿 &mut gpui::App
+// 接收方：mount 里按名字订阅，处理函数拿 &mut gpui::App
 let events = app.events();
-let sub = events.subscribe::<OpenFile>(|event, cx| {
+let sub = events.on("explorer.open", |event, cx| {
+    // 需要参数就按类型取；类型不对就是 None
+    let Some(path) = event.context::<PathBuf>() else { return };
     // 这里可以 entity.update(cx, ..) 触发重绘，也可以再 emit 别的事件
-    let _ = &event.path;
+    let _ = path;
 });
-
-// 发布方：任何拿到 Rc<Events> 的地方
-let handled = app.events().emit(&OpenFile::new(path), cx);
 ```
 
 - 取总线只有一条路：`app.events()`（`App::new` 登记的第一个服务，`declare` 阶段就能订阅）。
-- 发布是同步分派，返回处理者个数；没人订阅时返回 0，事件被丢掉，**不是错误**。
+- 发布是同步分派，返回处理者个数；没人订阅时返回 0，事件被丢掉，**不是错误**。名字拼错在运行期同样不报错，开发期用 `has_subscribers` 自查。
+- 同一个事件给多个接收方时，上下文只包装一次（`Rc`），各接收方用 `event.context::<T>()` 借出，不必 `Clone`。
 - 要「迟到的订阅也能收到」，接收方自己留待办槽（例：先把待打开的文件存一份，视图建好后取走），不要指望总线缓存。
-- 诊断用 `events.subscriber_count::<E>()`；发布方还可以用 `events.has_subscribers::<E>()` 决定要不要准备事件体。
+- 诊断用 `events.subscriber_count("explorer.open")`；发布方还可以用 `events.has_subscribers(name)` 决定要不要准备上下文。
+- 只观察、不参与业务分派的地方（监控台、日志面板）订阅 `ANY`（`"*"`），它全收、永远最后收到；业务插件不要用它图省事。
 - 发布时先拷贝订阅者名单再逐个调用，所以处理函数里再发布、再订阅都不会撞借用。
 
 ### 凭据即寿命（最容易静默失效的一条）
@@ -189,7 +190,7 @@ let handled = app.events().emit(&OpenFile::new(path), cx);
 `Subscription` 一 Drop 就退订，**订阅必须挂在寿命等于壳的对象上**：
 
 - 常驻订阅 → 塞进一个空壳服务：`app.services().provide(Rc::new(Bridge { _subscription: sub }))`。
-- 视图级订阅 → 放进视图实体字段（`view._sub = Some(events.subscribe::<E>(...))`），视图活着就有效。
+- 视图级订阅 → 放进视图实体字段（`view._sub = Some(events.on("explorer.open", ...))`），视图活着就有效。
 - **不要存在插件结构体字段里**：插件实例在壳创建（`App::into_parts`）时被丢弃，订阅随之退订，此后 `emit` 恒返 0，且没有任何报错。
 
 ## S6 装配与自测
