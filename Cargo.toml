@@ -5,7 +5,7 @@ exclude = ["crates/hullo-cli"]
 resolver = "2"
 
 [workspace.package]
-version = "0.1.8"
+version = "0.1.9"
 edition = "2024"
 license = "MIT"
 
@@ -16,7 +16,7 @@ gpui-component = { path = "vendor/gpui-component" }
 
 [workspace.dependencies]
 gpui-kit = "1.1"
-hullo = { path = "crates/hullo", version = "0.1.8" }
+hullo = { path = "crates/hullo", version = "0.1.9" }
 
 # 首次编译 GPUI 与组件层很慢，产物统一放 workspace 内部，便于清理与复用
 [profile.dev]

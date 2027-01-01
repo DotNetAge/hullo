@@ -141,10 +141,15 @@ pub(super) fn slots(core: &ShellCore) -> (f32, f32, f32) {
     let sidebar = layout.sidebar_span();
     let shown = core.displayed_detail().is_some();
     let detail = if shown {
+        // 常规态取当前显示条目自己声明的宽度档（Preferred/OpenMax 由此生效）；
+        // 占满态压过一切声明，统一按 MatchContent 算。
         let mode = if layout.detail_expanded {
             WidthMode::MatchContent
         } else {
-            WidthMode::Default
+            core.displayed_detail()
+                .and_then(|id| core.surfaces.detail.get(id.as_str()))
+                .map(|entry| entry.width_mode)
+                .unwrap_or(WidthMode::Default)
         };
         layout.resolve_detail_width(mode)
     } else {
@@ -192,5 +197,59 @@ pub(super) fn center_layout(
         )
     } else {
         layout
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::slots;
+    use crate::state::ShellCore;
+    use crate::surfaces::{ContentEntry, DetailEntry, WidthMode};
+    use crate::ui;
+    use crate::view::View;
+
+    fn any_view() -> View {
+        View::new(|_, _| unreachable!("slots() 只算宽，不建视图"))
+    }
+
+    /// 详情常规态的槽宽必须取「当前显示条目自己声明的宽度档」，
+    /// 不能让 Preferred/OpenMax 停在枚举里不生效。
+    fn core_with_detail(width: WidthMode) -> ShellCore {
+        let mut core = ShellCore::new();
+        core.surfaces
+            .content
+            .entry(ContentEntry::new("content-a", any_view()));
+        core.surfaces.detail.entry(
+            DetailEntry::new("detail-a", "详情", any_view())
+                .owner("content-a")
+                .width(width),
+        );
+        core.open_detail("detail-a").expect("条目已注册");
+        core
+    }
+
+    #[test]
+    fn slots_take_the_declared_preferred_width() {
+        let core = core_with_detail(WidthMode::Preferred(640));
+        let (sidebar, content, detail) = slots(&core);
+        assert_eq!(sidebar, ui::SIDEBAR_WIDTH);
+        assert_eq!(detail, 640.0, "详情槽宽应是条目声明的 640");
+        assert_eq!(sidebar + content + detail, core.layout.window_width);
+    }
+
+    #[test]
+    fn slots_fall_back_to_shell_default() {
+        let core = core_with_detail(WidthMode::Default);
+        let (_, _, detail) = slots(&core);
+        assert_eq!(detail, ui::DETAIL_WIDTH);
+    }
+
+    #[test]
+    fn expanded_detail_overrides_declared_width() {
+        let mut core = core_with_detail(WidthMode::Preferred(640));
+        core.layout.detail_expanded = true;
+        let (sidebar, content, detail) = slots(&core);
+        assert_eq!(content, 0.0, "占满时内容栏让位");
+        assert_eq!(detail, core.layout.window_width - sidebar);
     }
 }
