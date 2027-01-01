@@ -195,16 +195,16 @@ An event is a name plus optional context — not a type per event. The publisher
 
 ```rust
 // publisher: names the fact, attaches the context listeners need
-app.events().emit(Event::new("explorer.open").with(path), cx);   // synchronous, returns the number of handlers
+app.events().emit(Event::new("file_opened").with(path), cx);   // synchronous, returns the number of handlers
 
 // receiver: subscribes by name, pulls the context out by type
-let sub = app.events().on("explorer.open", |event, cx| {
+let sub = app.events().on("file_opened", |event, cx| {
     let Some(path) = event.context::<PathBuf>() else { return };
     // handlers get &mut gpui::App: call entity.update(cx, ..) to repaint, or emit further events
 });
 ```
 
-A name states what happened, never who handles it: `explorer.open` is fine, `open_in_explorer` is not — the latter bakes the receiver into the contract. Names are conventionally `domain.action`, with the publisher owning its domain prefix.
+A name states what happened, never who handles it: `file_opened` is fine, `open_in_explorer` is not — the latter bakes the receiver into the contract. The framework imposes no naming scheme: the publisher names its own fact, plain words are enough.
 
 Four rules:
 

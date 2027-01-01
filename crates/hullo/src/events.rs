@@ -23,8 +23,8 @@ pub const ANY: &str = "*";
 
 /// 一件发生过的事：名字 + 可选上下文。
 ///
-/// 名字是契约，由发布方定义（建议 `域.动作`，如 `explorer.open`、`editor.saved`），
-/// 描述"发生了什么"，不写接收方。上下文就是给接收方的参数，任意 `'static` 值，
+/// 名字由发布方自己起，只描述"发生了什么"，不写接收方；框架不规定格式，也不往里塞
+/// 任何别人的名字。上下文就是给接收方的参数，任意 `'static` 值，
 /// 接收方用 [`Event::context`] 按类型取回；不需要参数就不带。
 pub struct Event {
     name: Cow<'static, str>,
@@ -231,8 +231,8 @@ mod tests {
 
     #[test]
     fn name_and_context_round_trip() {
-        let event = Event::new("explorer.open").with(String::from("/a/b.md"));
-        assert_eq!(event.name(), "explorer.open");
+        let event = Event::new("file_opened").with(String::from("/a/b.md"));
+        assert_eq!(event.name(), "file_opened");
         assert_eq!(event.context::<String>().map(String::as_str), Some("/a/b.md"));
         assert!(event.context::<u32>().is_none());
     }

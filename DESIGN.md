@@ -534,16 +534,16 @@ pub trait ShellHost {
 
 ```rust
 // 发布方：只说这里发生了什么、带什么参数
-app.events().emit(Event::new("explorer.open").with(PathBuf::from(path)), cx);
+app.events().emit(Event::new("file_opened").with(PathBuf::from(path)), cx);
 
 // 接收方：按名字订阅，需要时按类型取上下文
-let sub = app.events().on("explorer.open", |event, cx| {
+let sub = app.events().on("file_opened", |event, cx| {
     let Some(path) = event.context::<PathBuf>() else { return };
     // 用 cx 改实体、触发重绘
 });
 ```
 
-**命名**：`域.动作`，描述发生了什么，不写接收方（`explorer.open`，不是 `open_in_explorer`）；也不按文件类型拆成一族事件，文件类型由接收方按扩展名自己判。名字是字符串契约，拼错在运行期不报错，靠发布方自查。
+**命名**：只说发生了什么，不写接收方（`file_opened`，不是 `open_in_explorer`）；框架不规定格式，也不要求任何前缀。也不按文件类型拆成一族事件，文件类型由接收方按扩展名自己判。名字是字符串契约，拼错在运行期不报错，靠发布方自查；两个插件真撞了名，后到的改自己的那个。
 
 四条约束：
 

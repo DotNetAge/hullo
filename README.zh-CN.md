@@ -195,16 +195,16 @@ host.toggle_sidebar_compact(cx)?; // 折叠或展开侧栏
 
 ```rust
 // 发布方：只说发生了什么、带什么参数
-app.events().emit(Event::new("explorer.open").with(path), cx);   // 同步分派，返回处理者个数
+app.events().emit(Event::new("file_opened").with(path), cx);   // 同步分派，返回处理者个数
 
 // 接收方：按名字订阅，需要时按类型取上下文
-let sub = app.events().on("explorer.open", |event, cx| {
+let sub = app.events().on("file_opened", |event, cx| {
     let Some(path) = event.context::<PathBuf>() else { return };
     // 处理函数拿 &mut gpui::App：可以 entity.update(cx, ..) 重绘，也可以再发事件
 });
 ```
 
-名字只写发生了什么，不写谁来处理：`explorer.open` 可以，`open_in_explorer` 不行——后者把接收方写进了契约。名字约定为 `域.动作`，域前缀归发布方自己所有。
+名字只写发生了什么，不写谁来处理：`file_opened` 可以，`open_in_explorer` 不行——后者把接收方写进了契约。框架不规定名字格式，也不必给名字加任何前缀：发布方给自己的事情起个名字就够了。
 
 四条规矩：
 
