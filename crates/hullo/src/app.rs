@@ -255,6 +255,17 @@ fn window_options(product_name: &str) -> WindowOptions {
     }
 }
 
+/// 装配期声明：设置面板一开场就打开（首启向导这类应用才需要）。
+///
+/// 缺省不开：壳缺省只给侧栏 + 内容两栏，设置面板由用户动作打开，
+/// 运行期开合走 [`crate::ShellHost::open_settings`] / [`crate::ShellHost::close_settings`]。
+/// `page` 给 `None` 时停在注册表第一页。
+pub fn show_settings(app: &mut App, page: Option<crate::id::Id>) {
+    if let Err(err) = app.core.open_settings(page) {
+        eprintln!("hullo: {err}");
+    }
+}
+
 /// 便利：把上一个活动条目换成新的。
 pub fn activate(app: &mut App, id: impl Into<Id>) {
     app.core.surfaces.content.activate(id);

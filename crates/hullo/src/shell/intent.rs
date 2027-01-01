@@ -204,8 +204,54 @@ impl Shell {
         cx.notify();
     }
 
-    pub(super) fn intent_activate_content(&mut self, id: Id, cx: &mut Context<Self>) -> Result<(), ShellError> {
-        let outcome = self.state.borrow_mut().core.activate_content(id)?;
+    // ---- 设置面板：开合与当前页（DESIGN-SURFACES §10.3） ----
+
+    /// 打开设置面板。`page` 给了就先翻到那一页，没给就停在上次那一页（首开取第一页）。
+    pub(super) fn intent_open_settings(
+        &mut self,
+        page: Option<Id>,
+        cx: &mut Context<Self>,
+    ) -> Result<(), ShellError> {
+        let outcome = {
+            let mut state = self.state.borrow_mut();
+            state.core.open_settings(page)?
+        };
+        if outcome.changed {
+            // 每次打开都重放一次入场：代次前进，动画元素按代次命名才不会被复用成静止。
+            self.anim_epoch += 1;
+            self.notify_all(cx);
+            cx.notify();
+        }
+        Ok(())
+    }
+
+    pub(super) fn intent_close_settings(&mut self, cx: &mut Context<Self>) {
+        let outcome = {
+            let mut state = self.state.borrow_mut();
+            state.core.close_settings()
+        };
+        if outcome.changed {
+            self.notify_all(cx);
+        }
+    }
+
+    pub(super) fn intent_select_settings_page(
+        &mut self,
+        id: Id,
+        cx: &mut Context<Self>,
+    ) -> Result<(), ShellError> {
+        let outcome = {
+            let mut state = self.state.borrow_mut();
+            state.core.select_settings_page(id)?
+        };
+        if outcome.changed {
+            // 翻页不重建窗口布局，只重画面板：不用走 notify_all 那套重排。
+            cx.notify();
+        }
+        Ok(())
+    }
+
+    pub(super) fn intent_activate_content(&mut self, id: Id, cx: &mut Context<Self>) -> Result<(), ShellError> {        let outcome = self.state.borrow_mut().core.activate_content(id)?;
         self.settle(outcome, cx);
         Ok(())
     }
@@ -221,21 +267,37 @@ impl Shell {
         cx.notify();
     }
 
-    /// 点击导航行：切换选中，并联动同名内容与同名详情。
+    /// 点击导航行：切换选中，并联动同名内容、同名详情或同名设置页。
     ///
     /// 这是壳提供的一条便利规则，不是契约；需要更细的控制时用 `ShellHost`。
+    /// 设置页也在这一条规则里：行 id 与 `PrefPage` id 同名即打开设置面板，
+    /// 点别的行则顺手关掉——设置面板是临时面，不是常驻栏。
     pub(super) fn on_nav_click(&mut self, id: Id, cx: &mut Context<Self>) {
-        {
+        let opened_settings = {
             let mut state = self.state.borrow_mut();
-            let has_content = state.core.surfaces.content.get(id.as_str()).is_some();
-            let has_detail = state.core.surfaces.detail.get(id.as_str()).is_some();
-            state.core.surfaces.sidebar.select(id.clone());
-            if has_content {
-                state.core.activate_content(id.clone()).ok();
+            let is_settings = state.core.surfaces.settings.page_of(id.as_str()).is_some();
+            if is_settings {
+                // 设置是临时面板，不是一处「内容」：不动侧栏选中项，
+                // 否则关掉面板后高亮还赖在「设置」上，与右侧显示的内容对不上。
+                let outcome = state.core.open_settings(Some(id)).ok();
+                outcome.map(|outcome| outcome.changed).unwrap_or(false)
+            } else {
+                let has_content = state.core.surfaces.content.get(id.as_str()).is_some();
+                let has_detail = state.core.surfaces.detail.get(id.as_str()).is_some();
+                state.core.surfaces.sidebar.select(id.clone());
+                state.core.close_settings();
+                if has_content {
+                    state.core.activate_content(id.clone()).ok();
+                }
+                if has_detail {
+                    state.core.open_detail(id).ok();
+                }
+                false
             }
-            if has_detail {
-                state.core.open_detail(id).ok();
-            }
+        };
+        if opened_settings {
+            // 每次开设置都重放一次入场动画：代次前进，动画元素按代次命名。
+            self.anim_epoch += 1;
         }
         self.notify_all(cx);
     }
@@ -328,6 +390,22 @@ impl ShellHost for HostHandle {
 
     fn toggle_sidebar_compact(&self, cx: &mut gpui_kit::App) -> Result<(), ShellError> {
         self.with_shell(cx, |shell, cx| shell.intent_toggle_sidebar_compact(cx))
+    }
+
+    fn open_settings(
+        &self,
+        page: Option<Id>,
+        cx: &mut gpui_kit::App,
+    ) -> Result<(), ShellError> {
+        self.with_shell(cx, |shell, cx| shell.intent_open_settings(page, cx))?
+    }
+
+    fn close_settings(&self, cx: &mut gpui_kit::App) -> Result<(), ShellError> {
+        self.with_shell(cx, |shell, cx| shell.intent_close_settings(cx))
+    }
+
+    fn select_settings_page(&self, id: Id, cx: &mut gpui_kit::App) -> Result<(), ShellError> {
+        self.with_shell(cx, |shell, cx| shell.intent_select_settings_page(id, cx))?
     }
 
     fn displayed_detail(&self, cx: &gpui_kit::App) -> Option<Id> {

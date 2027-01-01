@@ -13,6 +13,7 @@ use std::time::Instant;
 mod intent;
 mod panels;
 mod render;
+mod settings_panel;
 
 use self::intent::HostHandle;
 use self::panels::{ContentPanel, DetailPanel, SidebarPanel};
@@ -33,6 +34,8 @@ pub(crate) struct UiState {
     pub toolbar_views: HashMap<Id, AnyView>,
     /// 侧栏自定义节视图按 id 复用，理由同上。
     pub section_views: HashMap<Id, AnyView>,
+    /// 设置行视图按 id 复用：行里有输入框与下拉，每帧重建会把这些状态丢掉。
+    pub settings_views: HashMap<Id, AnyView>,
 }
 
 pub(crate) type Shared = Rc<RefCell<UiState>>;
@@ -60,6 +63,8 @@ pub struct Shell {
     anim_epoch: u64,
     /// 滑出动画中的层：id → (关闭代次, 出栈截止时刻)。到点后由渲染帧驱动真正出栈。
     sheet_closing: HashMap<Id, (u64, Instant)>,
+    /// 设置面板的焦点：打开即交给它，Esc 才能就近退面板。
+    settings_focus: FocusHandle,
 }
 
 impl Shell {
@@ -73,6 +78,7 @@ impl Shell {
             content_views: HashMap::new(),
             toolbar_views: HashMap::new(),
             section_views: HashMap::new(),
+            settings_views: HashMap::new(),
         }));
 
         let weak = cx.entity().downgrade();
@@ -127,6 +133,7 @@ impl Shell {
             sheet_epochs: HashMap::new(),
             anim_epoch: 0,
             sheet_closing: HashMap::new(),
+            settings_focus: cx.focus_handle(),
         }
     }
 
@@ -157,7 +164,6 @@ impl Shell {
             let _ = cx.update_window(handle, |view, window, cx| {
                 let (s, c, d) = slots(&state.borrow().core);
                 let shown = state.borrow().core.displayed_detail().is_some();
-                eprintln!("[hullo] reflow apply s={s} c={c} d={d} shown={shown}");
                 let layout = center_layout(&sidebar, &content, &detail, s, c, d, shown, cx);
                 dock.update(cx, |area, cx| area.set_center(layout, window, cx));
                 // 根视图必须重建成新的元素树，否则这次 draw 画的还是旧的布局。
@@ -174,7 +180,6 @@ impl Shell {
     fn notify_all(&self, cx: &mut Context<Self>) {
         // 壳自己也得重绘：宽度档（详情显隐、占满）的落地在 Shell::render 里，
         // 只通知三个栏会让"关掉详情"变成只改状态、布局一动不动。
-        eprintln!("[hullo] notify_all");
         cx.notify();
         self.dock.update(cx, |_, cx| cx.notify());
         self.sidebar.update(cx, |_, cx| cx.notify());

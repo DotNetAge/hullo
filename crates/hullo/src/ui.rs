@@ -27,6 +27,9 @@ pub const SECTION_ANIM: std::time::Duration = std::time::Duration::from_millis(1
 pub const SHEET_SCRIM_ALPHA: f32 = 0.25;
 /// 折叠态标题交换区的高度：常态露标题，鼠标移上来换成展开按钮。
 pub const RAIL_ZONE_HEIGHT: f32 = 44.;
+/// 设置面板顶部的让位高度：窗控（交通灯）占掉的那条带子，面板正文从它下面开始，
+/// 不与窗控叠在一起（面板是整窗浮层，没有内容栏的横向错位可用）。
+pub const SETTINGS_TOP_INSET: f32 = 36.;
 /// 侧栏标题块的上内边距。
 pub const TITLE_PAD_TOP: f32 = 2.;
 /// 侧栏标题块的下内边距。
@@ -60,6 +63,22 @@ pub const ICON_GAP: f32 = 12.;
 pub const INDENT_STEP: f32 = ICON_SIZE + ICON_GAP;
 /// 分隔条视觉宽度。
 pub const DIVIDER: f32 = 1.;
+
+// ---- 设置面板（全窗一层，页导航 + 行正文） ----
+/// 页导航宽（DESIGN-UI §10 几何表：188）。
+pub const SETTINGS_NAV_WIDTH: f32 = 188.;
+/// 正文区的内边距。
+pub const SETTINGS_PAD: f32 = 16.;
+/// 行与行之间的间距。
+pub const SETTINGS_ROW_GAP: f32 = 6.;
+/// 行最小高度：整行都是点击目标，低于 44 就不好点（设计 §10.4）。
+pub const SETTINGS_ROW_HEIGHT: f32 = 44.;
+/// 行内的上下内边距。
+pub const SETTINGS_ROW_PAD_Y: f32 = 6.;
+/// 三段式行里文字与右侧控件的间距。
+pub const SETTINGS_COLUMN_GAP: f32 = 24.;
+/// 设置面板的开合动画时长（淡入 + 轻微上移）。
+pub const SETTINGS_ANIM: std::time::Duration = std::time::Duration::from_millis(160);
 
 // ---- 标签带（Body 里那一层，属于 Body 不属于 Header） ----
 pub const TAB_STRIP_HEIGHT: f32 = 36.;

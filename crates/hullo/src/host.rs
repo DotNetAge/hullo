@@ -51,5 +51,13 @@ pub trait ShellHost {
     /// 文件不在了：关掉所有指向它的标签。
     fn forget_file_tabs(&self, path: std::path::PathBuf, cx: &mut App) -> Result<(), ShellError>;
     fn toggle_sidebar_compact(&self, cx: &mut App) -> Result<(), ShellError>;
+    /// 打开设置面板；`page` 给了就先翻到那一页。
+    ///
+    /// 设置面板由壳按注册表生成框架（页导航 + 行正文），插件只负责在装配期
+    /// 注册页与行、运行期决定「什么时候打开」。开合状态归壳，插件不自己记。
+    fn open_settings(&self, page: Option<Id>, cx: &mut App) -> Result<(), ShellError>;
+    fn close_settings(&self, cx: &mut App) -> Result<(), ShellError>;
+    /// 翻到某一页；面板没开时只记下页，等打开时落在这一页。
+    fn select_settings_page(&self, id: Id, cx: &mut App) -> Result<(), ShellError>;
     fn displayed_detail(&self, cx: &App) -> Option<Id>;
 }

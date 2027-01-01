@@ -49,28 +49,76 @@ impl PrefPage {
 }
 
 /// 设置中的一行。`page` 为 `None` 时落入内置「通用」页。
+///
+/// 行有三种形态：
+/// - 声明了 `title`：壳按 DESIGN-SURFACES §10.4 排成三段式（标题 / 说明 / 右侧控件），
+///   `view` 只画右侧那一段控件；
+/// - 声明了 `title` 且 `.body_below()`：壳画标题与说明，`view` 画在**下面一行**、占满整宽
+///   （长输入框、清单、错误块这类右侧塞不下的东西用这个）；
+/// - 没声明 `title`：`view` 就是整行，插件自己排。
 pub struct PrefRow {
     pub id: Id,
     pub page: Option<Id>,
     pub order: i32,
+    pub title: Option<String>,
+    pub description: Option<String>,
+    /// `title` 在场时：正文画在标题下面一行（true）还是右侧一栏（false）。
+    pub body_below: bool,
     pub view: View,
 }
 
 impl std::fmt::Debug for PrefRow {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("PrefRow").field("id", &self.id).field("page", &self.page).finish()
+        f.debug_struct("PrefRow")
+            .field("id", &self.id)
+            .field("page", &self.page)
+            .field("title", &self.title)
+            .field("body_below", &self.body_below)
+            .finish()
     }
 }
 
 impl PrefRow {
-    /// 行即视图：设置行几乎都是“标题 + 控件”的固定排版，所以直接把整行交给插件自绘。
+    /// 整行自绘：`view` 即整行。
     pub fn new(id: impl Into<Id>, view: impl Into<View>) -> Self {
         PrefRow {
             id: id.into(),
             page: None,
             order: 0,
+            title: None,
+            description: None,
+            body_below: false,
             view: view.into(),
         }
+    }
+
+    /// 三段式行：壳画标题与说明，`view` 只画右侧控件。
+    pub fn titled(
+        id: impl Into<Id>,
+        title: impl Into<String>,
+        view: impl Into<View>,
+    ) -> Self {
+        PrefRow {
+            id: id.into(),
+            page: None,
+            order: 0,
+            title: Some(title.into()),
+            description: None,
+            body_below: false,
+            view: view.into(),
+        }
+    }
+
+    /// 标题在上、正文在下（占满整宽）：右侧塞不下的行用这个。
+    pub fn body_below(mut self) -> Self {
+        self.body_below = true;
+        self
+    }
+
+    /// 行说明（可选）：三段式行在标题下那行小字。
+    pub fn description(mut self, description: impl Into<String>) -> Self {
+        self.description = Some(description.into());
+        self
     }
 
     pub fn on_page(mut self, page: impl Into<Id>) -> Self {

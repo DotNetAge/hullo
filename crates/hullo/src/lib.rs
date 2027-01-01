@@ -21,7 +21,10 @@ pub mod ui;
 pub mod validate;
 pub mod view;
 
-pub use app::{App, activate, describe_services, expand_detail, run, run_with_assets, show_detail};
+pub use app::{
+    App, activate, describe_services, expand_detail, run, run_with_assets, show_detail,
+    show_settings,
+};
 pub use error::{PluginError, ServiceError, ShellError, StartupError};
 pub use events::{Event, Events, Subscription, ANY};
 pub use host::ShellHost;
@@ -29,7 +32,7 @@ pub use id::Id;
 pub use mediator::{Service, ServiceContext};
 pub use plugin::{AppEntry, Plugin};
 pub use shell::Shell;
-pub use state::{IntentOutcome, Layout, ShellCore};
+pub use state::{IntentOutcome, Layout, SettingsState, ShellCore};
 pub use surfaces::*;
 pub use validate::validate;
 pub use view::View;

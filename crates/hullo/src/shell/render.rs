@@ -14,7 +14,6 @@ impl Shell {
     /// 详情占满主体时它吃掉内容栏那一整片，恢复时交还。
     fn rebuild_center(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let (span, content_span, detail_span) = slots(&self.state.borrow().core);
-        eprintln!("[hullo] rebuild_center span={span} content={content_span} detail={detail_span}");
         let shown = self.state.borrow().core.displayed_detail().is_some();
         let layout = center_layout(
             &self.sidebar,
@@ -47,13 +46,6 @@ impl Render for Shell {
             }
             slots(&st.core)
         };
-        eprintln!(
-            "[hullo] render shown={} spans now=({span},{content_span},{detail_span}) applied=({},{},{})",
-            self.state.borrow().core.displayed_detail().is_some(),
-            self.applied_sidebar_span,
-            self.applied_content_span,
-            self.applied_detail_span
-        );
         if (span - self.applied_sidebar_span).abs() > 0.5
             || (content_span - self.applied_content_span).abs() > 0.5
             || (detail_span - self.applied_detail_span).abs() > 0.5
@@ -74,6 +66,11 @@ impl Render for Shell {
                 this.intent_close_sheet_top(cx);
             }));
 
+        // 设置面板：铺满窗口的一层，压在母版上、垫在 Sheet 下（设计 §10.4 的分层）。
+        if let Some(panel) = self.settings_panel(window, cx) {
+            root = root.child(panel);
+        }
+
         // Sheet 栈：自底向上铺满整窗，每层各自 occlude（模态）。
         let layers: Vec<SheetEntry> = self
             .state
@@ -84,7 +81,6 @@ impl Render for Shell {
             .stack()
             .to_vec();
         if std::env::var("HULLO_DEBUG_SHEET").is_ok() && !layers.is_empty() {
-            eprintln!("[hullo] sheet layers: {}", layers.len());
         }
         let mut due_closing: Vec<(Id, u64)> = Vec::new();
         for entry in layers.iter() {
