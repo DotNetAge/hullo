@@ -8,10 +8,10 @@ use gpui_kit::component::dock::{BasePanel, Panel as DockPanel, PanelEvent};
 use gpui_kit::component::{
     ActiveTheme as _,
     button::{Button, ButtonVariants as _},
+    tab::{Tab, TabBar},
     Sizable as _,
     h_flex, v_flex,
 };
-use gpui::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use std::collections::{HashMap, HashSet};
 
@@ -800,7 +800,16 @@ impl Render for ContentPanel {
             .bg(cx.theme().background)
             .child(head)
             .children(strip)
-            .child(div().flex_1().min_h_0().child(body))
+            // 内容格自己就用 `tab.active.background`：选中那一格从条上升起，底边压在这块上，
+            // 两者同色才是官方示例里「连成一片」的样子。
+            .child(
+                div()
+                    .flex_1()
+                    .min_h_0()
+                    .w_full()
+                    .bg(cx.theme().tokens.tab_active)
+                    .child(body),
+            )
             .into_any_element()
     }
 }
@@ -1015,6 +1024,10 @@ impl Render for DetailPanel {
 ///
 /// 为什么不放进 Header：Header 的契约是「Title + Toolbar」两段，塞第三段就把所有
 /// 面板的头部结构一起改了；而标签换的是 Body 里的内容，本就在 Body 这一层。
+///
+/// 形状直接用 gpui-component 的 `folder()`：选中那一格从条上升起、
+/// 与下面的内容连成一片，其余标签在条上平铺、彼此用竖线分开。自己画这套曲线
+/// 只会越画越像官方示例的劣质仿品。
 fn tab_strip(
     items: Vec<(Id, String)>,
     current: Option<Id>,
@@ -1022,48 +1035,21 @@ fn tab_strip(
     on_close: std::rc::Rc<dyn Fn(Id, &mut gpui_kit::App)>,
     cx: &gpui_kit::App,
 ) -> AnyElement {
-    let theme = cx.theme();
-    let muted = theme.muted_foreground;
-    let fg = theme.foreground;
-    let border = theme.border;
+    let selected = items
+        .iter()
+        .position(|(id, _)| current.as_ref() == Some(id))
+        .unwrap_or(0);
 
-    let mut row = h_flex()
-        .h(px(ui::TAB_STRIP_HEIGHT))
-        .flex_shrink_0()
-        .px_3()
-        .gap(px(ui::TAB_GAP))
-        .items_center()
-        .border_b(px(ui::DIVIDER))
-        .border_color(border)
-        .overflow_hidden();
-
-    for (id, title) in items {
-        let active = current.as_ref() == Some(&id);
-        let pick = on_pick.clone();
-        let id_pick = id.clone();
-        let close = on_close.clone();
-        let id_close = id.clone();
-        row = row.child(
-            h_flex()
-                .id(format!("hullo-tab-{}", id.as_str()))
-                .flex_shrink_0()
-                .max_w(px(ui::TAB_MAX_WIDTH))
-                .h(px(ui::TAB_HEIGHT))
-                .px(px(ui::TAB_PAD_X))
-                .gap_1()
-                .items_center()
-                .rounded(px(ui::ROW_RADIUS - 2.))
-                .text_xs()
-                .cursor_pointer()
-                .when(active, |this| {
-                    this.bg(fg.opacity(0.08)).text_color(fg)
-                })
-                .when(!active, |this| {
-                    this.text_color(muted).hover(|this| this.bg(fg.opacity(0.04)))
-                })
-                .on_click(move |_, _, cx| pick(id_pick.clone(), cx))
-                .child(div().min_w_0().truncate().child(title))
-                .child(
+    let tabs: Vec<Tab> = items
+        .into_iter()
+        .map(|(id, title)| {
+            let pick = on_pick.clone();
+            let id_pick = id.clone();
+            let close = on_close.clone();
+            let id_close = id.clone();
+            Tab::new()
+                .label(title)
+                .suffix(
                     Button::new(format!("hullo-tab-close-{}", id.as_str()))
                         .ghost()
                         .xsmall()
@@ -1072,11 +1058,25 @@ fn tab_strip(
                             cx.stop_propagation();
                             close(id_close.clone(), cx);
                         }),
-                ),
-        );
-    }
+                )
+                .on_click(move |_, _, cx| pick(id_pick.clone(), cx))
+        })
+        .collect();
 
-    row.into_any_element()
+    let bar = TabBar::new("hullo-tab-strip")
+        .folder()
+        .selected_index(selected)
+        .max_width(px(ui::TAB_MAX_WIDTH))
+        .children(tabs);
+
+    // 条底由宿主给：`folder()` 只画选中块那一片形状，条要「比内容深一档」才看得出
+    // 选中块是从条上升起来的。内容区自己是 `tab.active.background`，两块贴在一起就成了
+    // 官方示例里那片连着内容的索引签。
+    div()
+        .w_full()
+        .bg(cx.theme().tokens.tab_bar)
+        .child(bar)
+        .into_any_element()
 }
 
 /// 工具栏视图按条目 id 复用实体。
