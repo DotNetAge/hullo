@@ -957,9 +957,12 @@ impl Render for DetailPanel {
                 .into_any_element(),
         );
         tools.push(
+            // 收起详情栏用「面板收起」图标，和左边的占满图标是一对；
+            // 叉号容易被读成关闭整个程序。
             Button::new("hullo-close-detail")
                 .ghost()
-                .icon(IconName::Close)
+                .icon(IconName::PanelRightClose)
+                .tooltip("收起详情栏")
                 .on_click(cx.listener(|this: &mut DetailPanel, _, _, cx| {
                     deferred(this.shell.clone(), cx, |shell, cx| {
                         if let Err(err) = shell.intent_close_detail(cx) {
