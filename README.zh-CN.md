@@ -126,7 +126,7 @@ fn main() {
 
 ## 用技能开发
 
-`hullo init` 会在项目里放一个 `.agents/skills/`，五份技能按「什么时候需要读」切开，不按模块切：
+`hullo init` 会在项目里放一个 `.agents/skills/`，六份技能按「什么时候需要读」切开，不按模块切：
 
 | 技能 | 什么时候读 |
 |---|---|
@@ -135,6 +135,7 @@ fn main() {
 | `hullo-content-detail` | 注册内容条目、切活动条目、详情宽度档、关闭回池后再次打开 |
 | `hullo-overlays-and-prefs` | 抽屉、浮层、浮窗、设置页与设置行 |
 | `hullo-plugin-authoring` | 从零写一个插件：选面、写 `declare`、建视图、装配自测 |
+| `hullo-agent-debug` | 用 gpui-agent 调试真实窗口、给插件补控制面节点与调用、给内置助手接 UI 操作 |
 
 生成的 `AGENTS.md` 第一条军规就是「写 hullo 应用代码或插件，必须先读 `.agents/skills/` 里对应技能再动手」，下面跟一张任务到技能的对照表。升级依赖后 `hullo agents <目录名>` 只重放技能，不动业务代码。
 
@@ -237,7 +238,7 @@ let sub = app.events().on("file_opened", |event, cx| {
 - [`DESIGN-SURFACES.md`](DESIGN-SURFACES.md)：八个界面面的契约。每一面能声明什么、行为边界、实现写法。
 - [`DESIGN-UI.md`](DESIGN-UI.md)：视觉规范。几何、字号、间距、色彩、明暗两档的取值。
 - [`DESIGN-CLI.md`](DESIGN-CLI.md)：脚手架设计。命令面、生成树、发布与安装（Homebrew tap 与安装脚本）、非目标。
-- [`skills/`](skills)：随项目下发的五份开发技能。
+- [`skills/`](skills)：随项目下发的六份开发技能。
 - [`TODO.md`](TODO.md)：尚未完成与尚未验证的部分。
 
 ## 许可

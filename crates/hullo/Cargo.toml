@@ -10,5 +10,12 @@ readme = "../../README.md"
 keywords = ["gui", "desktop", "gpui", "ui-framework", "plugins"]
 categories = ["gui", "development-tools"]
 
+[features]
+default = []
+# 运行期界面控制面的接入点：只提供协议无关的语义树与壳级动作，不含具体协议实现。
+# 默认关闭，发布构建不编入；需要时由 `hullo-agent` 打开。
+agent = ["dep:serde_json"]
+
 [dependencies]
 gpui-kit.workspace = true
+serde_json = { workspace = true, optional = true }

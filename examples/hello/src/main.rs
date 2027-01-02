@@ -103,6 +103,20 @@ impl Render for MailDetail {
     }
 }
 
+struct SentDetail;
+
+impl Render for SentDetail {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let muted = cx.theme().muted_foreground;
+        v_flex()
+            .size_full()
+            .p_4()
+            .gap_3()
+            .child(div().text_lg().child("已发送详情"))
+            .child(div().text_sm().text_color(muted).child("发出去的邮件在这里看。"))
+    }
+}
+
 struct MarkRead;
 
 impl Render for MarkRead {
@@ -243,6 +257,12 @@ impl Plugin for Mail {
             .row(Row::action("compose", "写邮件").icon(IconName::PenLine));
 
         app.content()
+            .tab(hullo::surfaces::tab_entry(
+                "mail-file",
+                hullo::surfaces::TabIntent::View,
+                |_| true,
+                |_path| View::new(|_, cx| cx.new(|_| SentView).into()),
+            ))
             .entry(
                 ContentEntry::new("inbox", View::new(|_, cx| cx.new(|_| InboxView).into()))
                     .title("收件箱")
@@ -277,6 +297,17 @@ impl Plugin for Mail {
             .owner("inbox")
             .width(WidthMode::Preferred(360))
             .tool(View::new(|_, cx| cx.new(|_| MarkRead).into())),
+        );
+
+        app.detail().entry(
+            DetailEntry::new(
+                "sent",
+                "已发送详情",
+                View::new(|_, cx| cx.new(|_| SentDetail).into()),
+            )
+            .icon(IconName::Send)
+            .owner("sent")
+            .width(WidthMode::Preferred(360)),
         );
 
         app.toolbar().entry(
@@ -314,11 +345,78 @@ impl Plugin for Mail {
     }
 }
 
+/// 示例的控制面提供者：给插件自己的动作补上语义节点与调用表。
+#[cfg(feature = "agent")]
+struct MailAgent {
+    host: hullo::app::HostSlot,
+}
+
+#[cfg(feature = "agent")]
+impl hullo::agent::AgentProvider for MailAgent {
+    fn nodes(&self) -> Vec<hullo::agent::AgentNode> {
+        vec![hullo::agent::AgentNode::new("mail:compose", "button", "写邮件")]
+    }
+
+    fn invokes(&self) -> Vec<hullo::agent::AgentInvoke> {
+        use hullo::agent::{AgentArg, AgentArgType, AgentEffect, AgentInvoke};
+        vec![
+            AgentInvoke::new("mail.compose", "打开写信抽屉（可带收件人与主题）")
+                .with_effects([AgentEffect::Write])
+                .with_arg(AgentArg::optional("to", AgentArgType::String))
+                .with_arg(AgentArg::optional("subject", AgentArgType::String)),
+        ]
+    }
+
+    fn invoke(
+        &self,
+        name: &str,
+        args: &serde_json::Value,
+        cx: &mut hullo::gpui_kit::App,
+    ) -> Result<serde_json::Value, String> {
+        if name != "mail.compose" {
+            return Err(format!("unsupported_op: unknown invoke `{name}`"));
+        }
+        let host = self
+            .host
+            .borrow()
+            .clone()
+            .ok_or_else(|| "not_found: 壳尚未就绪".to_string())?;
+        let entry = SheetEntry::new(
+            "compose",
+            "新建邮件",
+            View::new(|_, cx| cx.new(|_| ComposeSheet).into()),
+        )
+        .trail(View::new(|_, cx| cx.new(|_| ComposeTrail).into()));
+        host.open_sheet(entry, cx)
+            .map_err(|err| format!("not_found: {err}"))?;
+        Ok(serde_json::json!({
+            "sheet": "compose",
+            "to": args.get("to").cloned().unwrap_or(serde_json::Value::Null),
+            "subject": args.get("subject").cloned().unwrap_or(serde_json::Value::Null),
+        }))
+    }
+
+    fn click(&self, id: &str, cx: &mut hullo::gpui_kit::App) -> Result<(), String> {
+        if id == "mail:compose" {
+            self.invoke("mail.compose", &serde_json::Value::Null, cx)
+                .map(|_| ())
+        } else {
+            Err(format!("not_found: `{id}` is not a mail action"))
+        }
+    }
+}
+
 struct Workspace;
 
 impl AppEntry for Workspace {
     fn initialize(&mut self, app: &mut App) -> Result<(), StartupError> {
         app.install(Mail);
+        #[cfg(feature = "agent")]
+        {
+            hullo_agent::install(app, "hello");
+            let host = app.host_slot();
+            app.agent_provider(MailAgent { host });
+        }
         Ok(())
     }
 }

@@ -13,6 +13,7 @@
 | 内容条目、详情开合、宽度、工具栏 | `hullo-content-detail` |
 | 模态、横幅、抽屉、浮层、设置页 | `hullo-overlays-and-prefs` |
 | 新写一个插件 | `hullo-plugin-authoring` |
+| 用 gpui-agent 调试界面、给内置助手加 UI 控制 | `hullo-agent-debug` |
 
 技能随 hullo 版本演进；升级依赖后用 `hullo agents .` 重新释放到本项目，再照新技能改代码。
 
@@ -32,7 +33,7 @@
 
 ## 契约
 
-- 节 id、行 id、内容 id、详情 id 全局唯一；详情的 `owner` 必须指向已存在的内容条目。
+- 节 id、行 id、内容 id、详情 id 全局唯一、语义命名（`nav-inbox`、`thread-1842`），不用位置下标；已交付的 id 不改名。详情的 `owner` 必须指向已存在的内容条目。
 - 视图只描述自己，不碰编排状态。开详情、关详情、切内容、折叠侧栏都走壳的意图。
 - 列表与导航项要感知键盘，不只是鼠标点击改状态。
 

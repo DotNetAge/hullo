@@ -60,4 +60,32 @@ pub trait ShellHost {
     /// 翻到某一页；面板没开时只记下页，等打开时落在这一页。
     fn select_settings_page(&self, id: Id, cx: &mut App) -> Result<(), ShellError>;
     fn displayed_detail(&self, cx: &App) -> Option<Id>;
+
+    /// 控制面快照：窗口根节点（含各 provider 贡献的节点）。
+    ///
+    /// 只读，因此只需要 `&App`。壳不支持控制面时返回 `None`。
+    #[cfg(feature = "agent")]
+    fn agent_snapshot(&self, cx: &App) -> Option<crate::agent::AgentNode> {
+        let _ = cx;
+        None
+    }
+
+    /// 控制面点击：按语义树节点 id 触发对应动作。
+    #[cfg(feature = "agent")]
+    fn agent_click(&self, target: &str, cx: &mut App) -> Result<(), String> {
+        let _ = cx;
+        Err(format!("not_found: no clickable node `{target}`"))
+    }
+
+    /// 控制面调用：壳级调用由壳处理，其余转给声明了该名字的 provider。
+    #[cfg(feature = "agent")]
+    fn agent_invoke(
+        &self,
+        name: &str,
+        args: &serde_json::Value,
+        cx: &mut App,
+    ) -> Result<serde_json::Value, String> {
+        let _ = (args, cx);
+        Err(format!("not_found: unknown invoke `{name}`"))
+    }
 }

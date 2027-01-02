@@ -37,7 +37,7 @@
 - CLI 未纳入 CI/`cargo test`：目前只有手工跑过的生成 + check。验收：加一个用 `tempfile` 的集成测试，断言生成树与幂等跳过。
 - CI 工作流未在真实 Actions 上跑过：`ubuntu-24.04-arm` 的 arm 公开 runner、musl 链接、`gh release upload` 权限都只是按文档配置。验收：推一个 `hullo-cli-v*` 标签，四个产物齐、`install.sh` 能从真发布装上。
 - `vendor/` 未入版本库：干净克隆后 `cargo build` / `cargo check` 直接失败（根 `[patch.crates-io]` 指向不存在的路径）。验收：提交 `vendor/gpui-component`，或把补丁改成不依赖本地路径的形式。
-- `skills/` 未入版本库：`cargo install --git` 装出的 CLI 没有技能（现已直接报错退出，但仍需提交 `skills/`）。验收：干净克隆里 `cargo install --path crates/hullo-cli` 后再 `hullo init`，`.agents/skills` 五份齐。
+- `skills/` 未入版本库：`cargo install --git` 装出的 CLI 没有技能（现已直接报错退出，但仍需提交 `skills/`）。验收：干净克隆里 `cargo install --path crates/hullo-cli` 后再 `hullo init`，`.agents/skills` 六份齐。
 - `--force` 的破坏面未限制：它会覆盖目标目录里同名的 `Cargo.toml`、`src/main.rs`，误用一次就丢改动。验收：改成只覆盖本工具生成过的文件，或写入前要求目标目录为空。
 - Homebrew 通道只差一次发布：tap 仓库 `DotNetAge/homebrew-hullo` 已建，`sync.yml` 与 `cli.yml` 的 formula 渲染已就位，但仓库里没有任何 `hullo-cli-v*` 发布，tap 里因此没有 `Formula/hullo.rb`，`brew install hullo` 报找不到。验收：推一个 `hullo-cli-v*` 标签，等 release 出 `hullo.rb`，手动跑一次 tap 的 sync，再看 `brew install hullo` 装上并能 `hullo init`。
 - tap 的 `sync.yml` 未在真实 Actions 上跑过（定时触发是每天 03:00 UTC）：`gh release list/download` 的权限与 `git push` 的 bot 提交都只是按文档配置。验收：首个发布后手动 `workflow_dispatch` 一次，确认 `Formula/hullo.rb` 落库、版本号与 `SHA256SUMS` 一致。

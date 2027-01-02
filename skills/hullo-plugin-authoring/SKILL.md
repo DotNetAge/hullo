@@ -3,7 +3,7 @@ name: hullo-plugin-authoring
 description: 从零写一个 hullo 插件：选面、写 declare、建视图、接意图、用事件总线做插件间通报、装配自测。当要「给 hullo 应用加一个功能、写一个 hullo 插件、插件怎么声明侧栏和内容、插件怎么拿到壳、插件写完不显示」时使用；提到 hullo 插件、Plugin trait、declare、install 时主动使用。
 metadata:
   name_zh: hullo 插件编写
-  version: 1.1.0
+  version: 1.2.0
   author: Ray
 ---
 
@@ -86,6 +86,15 @@ impl AppEntry for Workspace {
 ```
 
 四件事必须对上：`Row::nav` 的 id 与 `ContentEntry` 的 id 同名（联动）、`ContentEntry` 至少一个（否则界面空）、`title` 给栏头用、`View` 用工厂。
+
+### 稳定 id 契约
+
+id 不只是防撞键，也是测试、脚本与 Agent 寻址一个面的名字；改名等于破坏调用方。
+
+- 语义命名 + 插件前缀：`notes-all`、`thread-1842`，不用 `row-3`、`tab-0` 这类位置下标；动态行用「前缀 + 稳定业务键」。
+- 全局唯一：节、行、内容、详情、工具条各用前缀区分；壳只查节内行 id 重名，跨节同名不报，靠插件自觉。
+- 已交付或写进测试、技能的 id 是兼容性承诺，不改名；新增用编号后缀，不复用旧 id。
+- 自定义视图（`Section::custom`、`SidebarContent`）与视图内按钮、输入框不在注册表里，同样按这套规则起 id。
 
 ## S2 选面
 
@@ -241,7 +250,7 @@ cargo run -p <宿主 crate>
 
 ## 插件自检八条
 
-1. id 带插件前缀（`notes-all` 而不是 `all`），跨插件不撞。
+1. id 符合 S1「稳定 id 契约」：插件前缀、语义命名、不用位置下标、已交付不改名。
 2. 每个 `Row::nav` 都有同名 `ContentEntry`；`Action` 行不用（壳不调它的回调）。
 3. `DetailEntry::owner` 指向已注册的 content id；工具条目的 owner 指向 detail id。
 4. 视图里没有标题栏；标题给 `ContentEntry::title` / `DetailEntry::title`。

@@ -126,7 +126,7 @@ A fuller example lives in [`examples/hello`](https://github.com/DotNetAge/hullo/
 
 ## Developing with the skills
 
-`hullo init` drops a `.agents/skills/` into the project. The five skills are split by *when you need to read one*, not by module:
+`hullo init` drops a `.agents/skills/` into the project. The six skills are split by *when you need to read one*, not by module:
 
 | Skill | When to read it |
 |---|---|
@@ -135,6 +135,7 @@ A fuller example lives in [`examples/hello`](https://github.com/DotNetAge/hullo/
 | `hullo-content-detail` | Registering content entries, switching the active one, detail width modes, reopening from the pool |
 | `hullo-overlays-and-prefs` | Sheets, overlays, floaters, settings page and rows |
 | `hullo-plugin-authoring` | Writing a plugin from scratch: pick the surface, write `declare`, build the view, self-test the assembly |
+| `hullo-agent-debug` | Driving a live window with gpui-agent, adding control-plane nodes and invokes to a plugin, wiring UI control for a built-in assistant |
 
 The generated `AGENTS.md` opens with a hard rule — "any hullo application or plugin code starts by reading the matching skill under `.agents/skills/`" — followed by a task-to-skill table. After an upgrade, `hullo agents <dir>` re-drops just the skills and leaves business code alone.
 
@@ -237,7 +238,7 @@ Beyond the three panes, the framework provides four optional layers plus a setti
 - [`DESIGN-SURFACES.md`](https://github.com/DotNetAge/hullo/blob/main/DESIGN-SURFACES.md) — contracts for all eight surfaces: what each can declare, behavioral boundaries, implementation notes.
 - [`DESIGN-UI.md`](https://github.com/DotNetAge/hullo/blob/main/DESIGN-UI.md) — visual specification: geometry, type scale, spacing, color, light and dark values.
 - [`DESIGN-CLI.md`](https://github.com/DotNetAge/hullo/blob/main/DESIGN-CLI.md) — scaffolder design: command surface, generated tree, release and installation (Homebrew tap, installer script), non-goals.
-- [`skills/`](https://github.com/DotNetAge/hullo/tree/main/skills) — the five development skills shipped with each project.
+- [`skills/`](https://github.com/DotNetAge/hullo/tree/main/skills) — the six development skills shipped with each project.
 - [`TODO.md`](https://github.com/DotNetAge/hullo/blob/main/TODO.md) — what is unfinished and what is unverified.
 
 ## License

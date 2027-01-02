@@ -6,6 +6,8 @@
 //! 设计文档见仓库根目录 `DESIGN.md`、`DESIGN-SURFACES.md`、`DESIGN-UI.md`。
 
 pub mod app;
+#[cfg(feature = "agent")]
+pub mod agent;
 pub mod error;
 pub mod events;
 pub mod host;

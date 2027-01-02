@@ -3,7 +3,7 @@ name: hullo-shell-integration
 description: 用 hullo 三栏母版搭 GPUI 桌面应用、写插件、接壳的意图服务。当要「新建 hullo 宿主、加一个 hullo 插件、ShellHost 怎么调、视图里怎么拿到壳、StartupError 怎么修、hullo 启动不起来」时使用；提到 hullo、三栏母版、插件装配时主动使用。
 metadata:
   name_zh: hullo 宿主接壳
-  version: 1.0.0
+  version: 1.1.0
   author: Ray
 ---
 
@@ -152,7 +152,7 @@ app.sheet().push(entry);          // 开场压一层抽屉
 
 | 错误 | 触发 | 修法 |
 |---|---|---|
-| `DuplicateId { surface: "sidebar" }` | 节 id 重复；行 id 只在节内查重，跨节同名不报 | 节 id 唯一；跨节复用行 id 靠宿主自觉 |
+| `DuplicateId { surface: "sidebar" }` | 节 id 重复；行 id 只在节内查重，跨节同名不报 | 节 id 唯一；行 id 跨节全局唯一靠宿主自觉 |
 | `DuplicateId { surface: "content" }` / `"detail"` | 条目 id 重复 | 每个面内 id 唯一 |
 | `DanglingRef { from: "detail", field: "owner" }` | 详情 owner 指向不存在的 content 条目 | 先注册 content，再注册 detail |
 | `DanglingRef { from: "toolbar", field: "owner" }` | 工具条目 owner 指向不存在的 **detail** 条目 | owner 对的是 detail id，不是 content id |
@@ -161,6 +161,8 @@ app.sheet().push(entry);          // 开场压一层抽屉
 | `MutuallyExclusive` | 第二个 modal | 只有 `OverlayRegistry::modal` 的 `debug_assert` 会报，release 不拦，validate 不查 |
 
 引用方永远后注册：详情条目先 `entry()`，再给它挂 `tool()` / toolbar 条目。
+
+行 id 只在节内查重：跨节同名 `validate` 不报错，但会撞测试与 Agent 的寻址，宿主按全局唯一起名。
 
 ## 纪律边界
 

@@ -1,11 +1,11 @@
 [workspace]
-members = ["crates/hullo", "examples/hello"]
+members = ["crates/hullo", "crates/hullo-agent", "examples/hello"]
 # CLI 不依赖 gpui，也不依赖 macOS：独立 workspace，才能在任意机器/CI 上单独构建与安装。
 exclude = ["crates/hullo-cli"]
 resolver = "2"
 
 [workspace.package]
-version = "0.1.10"
+version = "0.1.11"
 edition = "2024"
 license = "MIT"
 
@@ -16,7 +16,10 @@ gpui-component = { path = "vendor/gpui-component" }
 
 [workspace.dependencies]
 gpui-kit = "1.1"
-hullo = { path = "crates/hullo", version = "0.1.10" }
+hullo = { path = "crates/hullo", version = "0.1.11" }
+hullo-agent = { path = "crates/hullo-agent", version = "0.1.11" }
+gpui-agent = "0.6"
+serde_json = "1"
 
 # 首次编译 GPUI 与组件层很慢，产物统一放 workspace 内部，便于清理与复用
 [profile.dev]

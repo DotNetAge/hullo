@@ -1,0 +1,13 @@
+[package]
+name = "hullo-agent"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "gpui-agent control-plane bridge for hullo apps"
+repository = "https://github.com/DotNetAge/hullo"
+readme = "../../README.md"
+
+[dependencies]
+hullo = { workspace = true, features = ["agent"] }
+gpui-agent.workspace = true
+serde_json.workspace = true

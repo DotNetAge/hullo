@@ -14,6 +14,8 @@ mod intent;
 mod panels;
 mod render;
 mod settings_panel;
+#[cfg(feature = "agent")]
+mod agent;
 
 use self::intent::HostHandle;
 use self::panels::{ContentPanel, DetailPanel, SidebarPanel};
@@ -116,7 +118,14 @@ impl Shell {
             eprintln!("hullo: {err}");
         }
         // 槽与壳同时存在：视图在装配期拿到槽，壳建好后即可调用。
-        *host_slot.borrow_mut() = Some(host);
+        *host_slot.borrow_mut() = Some(host.clone());
+        #[cfg(feature = "agent")]
+        if let Some(registry) = services.optional::<crate::agent::AgentRegistry>() {
+            // 意图服务已可用：控制面在这里启动（只登记了回调才走）。
+            for hook in registry.take_ready() {
+                hook(cx, host.clone(), registry.clone());
+            }
+        }
 
         Shell {
             state,

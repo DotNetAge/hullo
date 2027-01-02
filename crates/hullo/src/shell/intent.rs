@@ -416,4 +416,24 @@ impl ShellHost for HostHandle {
             .ok()
             .flatten()
     }
+
+    #[cfg(feature = "agent")]
+    fn agent_snapshot(&self, cx: &gpui_kit::App) -> Option<crate::agent::AgentNode> {
+        self.agent_snapshot_impl(cx)
+    }
+
+    #[cfg(feature = "agent")]
+    fn agent_click(&self, target: &str, cx: &mut gpui_kit::App) -> Result<(), String> {
+        self.agent_click_impl(target, cx)
+    }
+
+    #[cfg(feature = "agent")]
+    fn agent_invoke(
+        &self,
+        name: &str,
+        args: &serde_json::Value,
+        cx: &mut gpui_kit::App,
+    ) -> Result<serde_json::Value, String> {
+        self.agent_invoke_impl(name, args, cx)
+    }
 }

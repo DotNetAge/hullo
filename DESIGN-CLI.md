@@ -30,7 +30,8 @@ hullo --help
     ├── hullo-sidebar/
     ├── hullo-content-detail/
     ├── hullo-overlays-and-prefs/
-    └── hullo-plugin-authoring/
+    ├── hullo-plugin-authoring/
+    └── hullo-agent-debug/
 ```
 
 `main.rs` 只演示骨架，不复制 hello 示例的邮件业务：侧栏一节、内容一条、详情不声明，让新项目从「能跑起来的最小壳」开始，业务由插件往里长。

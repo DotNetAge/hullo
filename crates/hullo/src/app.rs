@@ -36,6 +36,10 @@ impl App {
         services
             .provide(Rc::new(crate::events::Events::new()))
             .expect("总线是第一个登记的服务，不可能重复");
+        #[cfg(feature = "agent")]
+        services
+            .provide(Rc::new(crate::agent::AgentRegistry::new()))
+            .expect("控制面注册表随应用一起生，不可能重复");
         App {
             core: ShellCore::new(),
             services,

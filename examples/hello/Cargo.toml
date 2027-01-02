@@ -5,5 +5,12 @@ edition.workspace = true
 license.workspace = true
 description = "hullo 最小示例"
 
+[features]
+default = []
+# 打开 gpui-agent 控制面桥：运行期还需 GPUI_AGENT=1 与 GPUI_AGENT_TOKEN。
+agent = ["dep:hullo-agent", "dep:serde_json"]
+
 [dependencies]
 hullo.workspace = true
+hullo-agent = { workspace = true, optional = true }
+serde_json = { workspace = true, optional = true }
